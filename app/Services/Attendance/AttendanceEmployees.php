@@ -6,6 +6,8 @@ use App\Enums\EmployeeCategory;
 use App\Enums\EmploymentStatus;
 use App\Models\Employee;
 use App\Services\EmployeeStatusService;
+use App\Support\SubUnitAccess;
+use Closure;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -13,19 +15,22 @@ use Illuminate\Support\Collection;
 /**
  * KARYAWAN YANG DIHITUNG dalam satu periode absensi = Casual & Daily Worker yang AKTIF minimal satu hari
  * dalam periode itu (status kepegawaian per tanggal, aturan sama dengan Periode Data).
+ *
+ * Admin Sub Unit: hanya karyawan yang aktif selama bertugas di sub unitnya, dan setiap karyawan membawa tanggal yang
+ * boleh diakses (PeriodEmployee::canAccessOn). Data histori mengikuti sub unit PADA TANGGAL KEJADIAN.
  */
 class AttendanceEmployees
 {
     private const RELATIONS = [
         'activationItems.activation', 'terminationItems.termination',
-        'assignments.position', 'assignments.subUnit', 'assignments.placementObjects',
+        'assignments.position', 'assignments.subUnit', 'assignments.placementObject',
         'wageSchemes.payrollGroup', 'costCenterHistories.costCenter',
     ];
 
     /** @var EloquentCollection<array-key, Employee>|null lihat useEmployees() */
     private ?EloquentCollection $loadedEmployees = null;
 
-    public function __construct(private EmployeeStatusService $statusService) {}
+    public function __construct(private EmployeeStatusService $statusService, private SubUnitAccess $access) {}
 
     /**
      * Pakai karyawan yang SUDAH dimuat beserta relasinya (minimal RELATIONS) untuk setiap periode, dan ingat kejadian
@@ -62,7 +67,26 @@ class AttendanceEmployees
             ->toBase()
             ->map(fn (Employee $employee) => $this->make($employee, $period))
             ->filter(fn (PeriodEmployee $item) => $item->activeDates() !== [])
+            // Admin Sub Unit: hanya karyawan yang aktif minimal satu hari selama bertugas di sub unitnya.
+            ->filter(fn (PeriodEmployee $item) => array_filter($item->activeDates(), $item->canAccessOn(...)) !== [])
             ->keyBy(fn (PeriodEmployee $item) => $item->employee->id);
+    }
+
+    /**
+     * Pemeriksa "data karyawan ini pada tanggal itu boleh diakses akun login?" untuk satu periode.
+     * Admin SDM: selalu true. Admin Sub Unit: hanya karyawan yang dihitung & tanggal bertugas di sub unitnya.
+     *
+     * @return Closure(string, string): bool (id karyawan, tanggal YYYY-MM-DD)
+     */
+    public function accessChecker(AttendancePeriod $period): Closure
+    {
+        if (! $this->access->isLimited()) {
+            return fn (string $employeeId, string $date) => true;
+        }
+
+        $employees = $this->forPeriod($period);
+
+        return fn (string $employeeId, string $date) => $employees->get($employeeId)?->canAccessOn($date) ?? false;
     }
 
     /** Satu karyawan (apa pun statusnya) dalam periode itu; tanggal aktifnya bisa kosong. */
@@ -89,6 +113,7 @@ class AttendanceEmployees
             $employee->wageSchemeOn($reference),
             $employee->costCenterOn($reference),
             $reference,
+            $this->access->datesOf($employee, $period->start(), $period->end()),
         );
     }
 }

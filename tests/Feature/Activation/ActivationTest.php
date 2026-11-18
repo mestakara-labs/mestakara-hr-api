@@ -5,6 +5,7 @@ namespace Tests\Feature\Activation;
 use App\Models\Employee;
 use App\Models\EmployeeActivation;
 use App\Models\EmployeeEducation;
+use App\Models\PlacementObject;
 use App\Models\Position;
 use App\Models\PositionAssignment;
 use App\Models\SubUnit;
@@ -53,7 +54,7 @@ class ActivationTest extends TestCase
             'notes' => '',
             'has_placement' => false,
             'position_id' => '', 'assignment_status' => '', 'sub_unit_id' => '',
-            'placement_object_ids' => [], 'supervisor_assignment_ids' => [], 'end_date' => '',
+            'placement_object_id' => '', 'supervisor_assignment_ids' => [], 'end_date' => '',
             'document_type' => '', 'document_number' => '', 'document_date' => '',
             'signer_source' => '', 'signer_assignment_id' => '', 'signer_name' => '', 'signer_position' => '',
             'keep_document_file' => false,
@@ -119,6 +120,19 @@ class ActivationTest extends TestCase
         $this->getJson("/api/v1/employees/{$this->newcomer->id}/status-history")
             ->assertJsonPath('data.0.kind', 'Penambahan')
             ->assertJsonPath('data.0.status', 'Berlaku');
+    }
+
+    public function test_placement_object_is_saved_and_copied_to_the_new_assignment(): void
+    {
+        $placement = $this->placement();
+        $object = PlacementObject::factory()->hasAttached(SubUnit::findOrFail($placement['sub_unit_id']))->create(['name' => 'Parkir']);
+
+        $this->send('/api/v1/employee-activations', $this->form([], [...$placement, 'placement_object_id' => $object->id]))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.placement.placement_object_id', $object->id)
+            ->assertJsonPath('data.items.0.placement.placement_object_name', 'Parkir');
+
+        $this->assertSame($object->id, $this->newcomer->assignments()->sole()->placement_object_id);
     }
 
     public function test_future_tmt_stays_pending_until_daily_refresh(): void

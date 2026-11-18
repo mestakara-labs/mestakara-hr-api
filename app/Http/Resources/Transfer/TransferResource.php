@@ -24,9 +24,9 @@ class TransferResource extends JsonResource
         'creator', 'canceller', 'basisDocumentFile', 'signedFile',
         'signerAssignment.employee', 'signerAssignment.position',
         'basisSignerAssignment.employee', 'basisSignerAssignment.position',
-        'items.employee', 'items.position.division', 'items.subUnit', 'items.placementObjects',
+        'items.employee', 'items.position.division', 'items.subUnit', 'items.placementObject',
         'items.supervisors.employee', 'items.supervisors.position', 'items.excerptFile',
-        'items.fromAssignment.position', 'items.fromAssignment.subUnit', 'items.fromAssignment.placementObjects',
+        'items.fromAssignment.position', 'items.fromAssignment.subUnit', 'items.fromAssignment.placementObject',
     ];
 
     public function toArray(Request $request): array
@@ -98,7 +98,7 @@ class TransferResource extends JsonResource
                 'job_grade' => $from->position->job_grade,
                 'assignment_status' => $from->assignment_status,
                 'sub_unit_name' => $from->subUnit->name,
-                'placement_object_names' => $from->placementObjects->pluck('name'),
+                'placement_object_name' => $from->placementObject?->name,
             ],
             /** Penugasan baru. */
             'to' => [
@@ -110,8 +110,9 @@ class TransferResource extends JsonResource
                 'assignment_status' => (string) $item->assignment_status,
                 'sub_unit_id' => (string) $item->sub_unit_id,
                 'sub_unit_name' => $item->subUnit?->name ?? '-',
-                'placement_object_ids' => $item->placementObjects->pluck('id'),
-                'placement_object_names' => $item->placementObjects->pluck('name'),
+                /** "" = tanpa objek. */
+                'placement_object_id' => (string) $item->placement_object_id,
+                'placement_object_name' => $item->placementObject?->name,
                 'supervisors' => $item->supervisors->map(fn (PositionAssignment $supervisor) => AssignmentResource::supervisorSummary($supervisor)),
                 'end_date' => $item->end_date?->toDateString(),
             ],

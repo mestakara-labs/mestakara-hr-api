@@ -50,8 +50,8 @@ class EmployeePlacementTest extends TestCase
         $object = PlacementObject::factory()
             ->for(PlacementCategory::factory()->state(['name' => 'Wahana']), 'category')
             ->create(['name' => 'ATV']);
-        $assignment = PositionAssignment::factory()->for($employee)->for($position)->for($subUnit)->create();
-        $assignment->placementObjects()->attach($object);
+        $assignment = PositionAssignment::factory()->for($employee)->for($position)->for($subUnit)
+            ->create(['placement_object_id' => $object->id]);
 
         $data = $this->employeeIn('', $employee);
 
@@ -84,16 +84,18 @@ class EmployeePlacementTest extends TestCase
         $this->assertSame('Plt', $data['active_positions'][1]['assignment_status']);
     }
 
-    public function test_only_the_first_placement_object_is_sent(): void
+    public function test_concurrent_position_keeps_its_object_but_position_uses_main_object(): void
     {
         $employee = Employee::factory()->create();
-        $objects = PlacementObject::factory()->count(2)->create();
-        $assignment = PositionAssignment::factory()->for($employee)->create();
-        $assignment->placementObjects()->attach($objects->reverse()->pluck('id'));
+        $mainObject = PlacementObject::factory()->create(['name' => 'Tiket']);
+        $concurrentObject = PlacementObject::factory()->create(['name' => 'ATV']);
+        PositionAssignment::factory()->for($employee)->atBrmLevel(2)->create(['assignment_status' => 'Plt', 'placement_object_id' => $concurrentObject->id]);
+        PositionAssignment::factory()->for($employee)->atBrmLevel(3)->create(['assignment_status' => 'Definitif', 'placement_object_id' => $mainObject->id]);
 
         $data = $this->employeeIn('', $employee);
 
-        $this->assertSame($objects->pluck('id')->sort()->first(), $data['position']['placement_object']['id']);
+        $this->assertSame('Tiket', $data['position']['placement_object']['name']);
+        $this->assertSame(['Tiket', 'ATV'], array_column(array_column($data['active_positions'], 'placement_object'), 'name'));
     }
 
     public function test_missing_object_and_division_are_null(): void
@@ -137,8 +139,7 @@ class EmployeePlacementTest extends TestCase
     public function test_show_includes_placement_data(): void
     {
         $employee = Employee::factory()->create();
-        $assignment = PositionAssignment::factory()->for($employee)->create();
-        $assignment->placementObjects()->attach(PlacementObject::factory()->create());
+        $assignment = PositionAssignment::factory()->for($employee)->create(['placement_object_id' => PlacementObject::factory()->create()->id]);
 
         $this->getJson("/api/v1/employees/{$employee->id}")
             ->assertOk()
@@ -167,8 +168,9 @@ class EmployeePlacementTest extends TestCase
         $employee = Employee::factory()->create();
 
         foreach (['Definitif', 'Plt'] as $status) {
-            PositionAssignment::factory()->for($employee)->create(['assignment_status' => $status])
-                ->placementObjects()->attach(PlacementObject::factory()->create());
+            PositionAssignment::factory()->for($employee)->create([
+                'assignment_status' => $status, 'placement_object_id' => PlacementObject::factory()->create()->id,
+            ]);
         }
     }
 

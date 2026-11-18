@@ -9,6 +9,7 @@ use App\Models\WorkGroup;
 use App\Models\WorkGroupMember;
 use App\Services\Schedule\Rotation;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,9 +35,14 @@ class WorkGroupController extends Controller
     /**
      * Daftar regu kerja
      */
-    public function index(): JsonResponse
+    public function index(SubUnitAccess $access): JsonResponse
     {
-        $groups = WorkGroup::query()->with(WorkGroupResource::RELATIONS)->orderBy('name')->get();
+        $groups = WorkGroup::query()
+            ->with(WorkGroupResource::RELATIONS)
+            // Admin Sub Unit: hanya regu di sub unitnya.
+            ->when($access->isLimited(), fn ($query) => $query->where('sub_unit_id', $access->subUnitId))
+            ->orderBy('name')
+            ->get();
 
         return ApiResponse::success(WorkGroupResource::collection($groups), 'Daftar regu kerja.');
     }

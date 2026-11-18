@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\UserRole;
+use App\Models\SubUnit;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -29,6 +30,15 @@ class UserFactory extends Factory
             'is_active' => true,
             'remember_token' => Str::random(10),
         ];
+    }
+
+    /** Akun Admin Sub Unit untuk sub unit tersebut (bawaan: sub unit baru). */
+    public function subUnitAdmin(?SubUnit $subUnit = null): static
+    {
+        return $this->state(fn () => [
+            'role' => UserRole::AdminSubUnit,
+            'sub_unit_id' => $subUnit?->id ?? SubUnit::factory(),
+        ]);
     }
 
     /** Akun yang sudah dinonaktifkan (tidak bisa login). */

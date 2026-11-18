@@ -3,6 +3,7 @@
 namespace Tests\Feature\Transfer;
 
 use App\Models\Employee;
+use App\Models\PlacementObject;
 use App\Models\Position;
 use App\Models\PositionAssignment;
 use App\Models\SubUnit;
@@ -73,7 +74,7 @@ class TransferTest extends TestCase
             'position_id' => $this->otherPosition->id,
             'assignment_status' => 'Definitif',
             'sub_unit_id' => $this->subUnit->id,
-            'placement_object_ids' => [],
+            'placement_object_id' => '',
             'supervisor_assignment_ids' => [$this->manager->id],
             'end_date' => '',
             'notes' => '',
@@ -180,6 +181,41 @@ class TransferTest extends TestCase
 
         $this->assertSame('Pilih jabatan lama yang diakhiri', $errors['items.baru-1.from_assignment_id'][0]);
         $this->assertSame('Pilih minimal satu Atasan Langsung', $errors['items.baru-1.supervisor_assignment_ids'][0]);
+    }
+
+    public function test_concurrent_position_may_carry_object_and_it_is_copied_to_the_new_assignment(): void
+    {
+        $object = PlacementObject::factory()->hasAttached($this->subUnit)->create(['name' => 'ATV']);
+
+        // Staf (Definitif BRM-4) merangkap Plt Asisten lain: jabatan rangkap boleh punya objek.
+        $id = $this->send('/api/v1/transfers', $this->form(['type' => 'Penugasan Sementara', 'document_mode' => 'Unggah', 'signed_file' => $this->signedFile()], [
+            'employee_id' => $this->staff->employee_id, 'from_assignment_id' => '', 'assignment_status' => 'Plt',
+            'placement_object_id' => $object->id,
+        ]))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.to.placement_object_id', $object->id)
+            ->assertJsonPath('data.items.0.to.placement_object_name', 'ATV')
+            ->json('data.id');
+
+        $newAssignment = Transfer::findOrFail($id)->items()->sole()->newAssignment;
+        $this->assertSame($object->id, $newAssignment->placement_object_id);
+    }
+
+    public function test_empty_object_means_no_object_and_object_must_exist_in_sub_unit(): void
+    {
+        $id = $this->send('/api/v1/transfers', $this->form(['action' => 'draft']))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.to.placement_object_id', '')
+            ->assertJsonPath('data.items.0.to.placement_object_name', null)
+            ->json('data.id');
+        $this->assertNull(Transfer::findOrFail($id)->items()->sole()->placement_object_id);
+
+        $elsewhere = PlacementObject::factory()->hasAttached(SubUnit::factory())->create(['name' => 'Tea Walk']);
+        $errors = $this->send('/api/v1/transfers', $this->form([], ['employee_id' => $this->staff->employee_id, 'from_assignment_id' => $this->staff->id, 'placement_object_id' => $elsewhere->id]))
+            ->assertUnprocessable()
+            ->json('errors');
+
+        $this->assertSame('Objek "Tea Walk" tidak tersedia di sub unit yang dipilih', $errors['items.baru-1.placement_object_id'][0]);
     }
 
     public function test_initial_placement_only_for_employee_without_position(): void

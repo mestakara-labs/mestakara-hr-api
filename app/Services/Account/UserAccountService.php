@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Services\Account;
+
+use App\Enums\EmployeeActiveStatus;
+use App\Enums\UserRole;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Manajemen akun login (menu Akun, hanya Admin SDM): tambah, ubah, aktif/nonaktif, hapus.
+ *
+ * Pengaman: aplikasi harus selalu punya minimal SATU Admin SDM aktif. Admin SDM aktif terakhir tidak boleh
+ * dinonaktifkan, diturunkan perannya, atau dihapus. Akun yang sedang dipakai juga tidak boleh menonaktifkan/menghapus dirinya.
+ */
+class UserAccountService
+{
+    /** @param  array<string, mixed>  $data  hasil UserRequest::accountData() */
+    public function create(array $data): User
+    {
+        return User::create($data + ['is_active' => true]);
+    }
+
+    /** @param  array<string, mixed>  $data  hasil UserRequest::accountData() */
+    public function update(User $user, array $data): User
+    {
+        return DB::transaction(function () use ($user, $data) {
+            if ($data['role'] !== UserRole::AdminSdm) {
+                $this->ensureAnotherActiveAdminSdm($user, 'role', 'Admin SDM aktif terakhir tidak boleh diturunkan perannya');
+            }
+
+            $user->update($data);
+
+            return $user;
+        });
+    }
+
+    /** Aktifkan akun. Ditolak kalau karyawan pemiliknya sudah nonaktif. */
+    public function activate(User $user): User
+    {
+        if ($user->employee?->active_status === EmployeeActiveStatus::Inactive->value) {
+            throw ValidationException::withMessages(['is_active' => 'Karyawan pemilik akun sudah nonaktif, jadi akunnya tidak bisa diaktifkan']);
+        }
+
+        $user->update(['is_active' => true, 'deactivated_at' => null]);
+
+        return $user;
+    }
+
+    /** Nonaktifkan akun dan cabut semua tokennya (langsung keluar di semua perangkat). */
+    public function deactivate(User $user, User $actor): User
+    {
+        return DB::transaction(function () use ($user, $actor) {
+            $this->ensureNotSelf($user, $actor, 'is_active', 'Anda tidak dapat menonaktifkan akun Anda sendiri');
+            $this->ensureAnotherActiveAdminSdm($user, 'is_active', 'Admin SDM aktif terakhir tidak boleh dinonaktifkan');
+
+            $user->update(['is_active' => false, 'deactivated_at' => now()]);
+            $user->tokens()->delete();
+
+            return $user;
+        });
+    }
+
+    /** Hapus akun beserta tokennya. */
+    public function delete(User $user, User $actor): void
+    {
+        DB::transaction(function () use ($user, $actor) {
+            $this->ensureNotSelf($user, $actor, 'user', 'Anda tidak dapat menghapus akun Anda sendiri');
+            $this->ensureAnotherActiveAdminSdm($user, 'user', 'Admin SDM aktif terakhir tidak boleh dihapus');
+
+            $user->tokens()->delete();
+            $user->delete();
+        });
+    }
+
+    /** Tolak (422) kalau $user adalah Admin SDM aktif dan tidak ada Admin SDM aktif lain. */
+    private function ensureAnotherActiveAdminSdm(User $user, string $field, string $message): void
+    {
+        if (! $user->isActiveAdminSdm()) {
+            return;
+        }
+
+        $hasAnother = User::query()
+            ->where('role', UserRole::AdminSdm)
+            ->where('is_active', true)
+            ->whereKeyNot($user->id)
+            ->lockForUpdate()
+            ->exists();
+
+        if (! $hasAnother) {
+            throw ValidationException::withMessages([$field => $message]);
+        }
+    }
+
+    private function ensureNotSelf(User $user, User $actor, string $field, string $message): void
+    {
+        if ($user->is($actor)) {
+            throw ValidationException::withMessages([$field => $message]);
+        }
+    }
+}

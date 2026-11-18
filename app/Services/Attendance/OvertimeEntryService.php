@@ -3,14 +3,13 @@
 namespace App\Services\Attendance;
 
 use App\Enums\EmployeeCategory;
-use App\Enums\OvertimeChangeAction;
 use App\Enums\OvertimeSource;
 use App\Enums\OvertimeType;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
+use App\Support\SubUnitAccess;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,70 +21,66 @@ use Illuminate\Validation\ValidationException;
  *        durasi 0; tumpang tindih dengan lembur lain karyawan itu (reguler maupun DW); tanggal berkode I/S/M/C
  *   peringatan (tidak menolak, terlihat di `warnings` baris): melebihi batas jam per hari / minggu; tanggal L / kosong
  *
- * Setiap perubahan dicatat di jejak (OvertimeTrail), termasuk alasan.
+ *   403  Admin Sub Unit: karyawan tidak bertugas di sub unitnya pada tanggal itu (lihat SubUnitAccess)
+ *
+ * Hanya data TERAKHIR yang disimpan (tanpa riwayat perubahan): source, updated_by, updated_at.
  */
 class OvertimeEntryService
 {
-    public function __construct(private AttendanceEmployees $attendanceEmployees) {}
+    public function __construct(private AttendanceEmployees $attendanceEmployees, private SubUnitAccess $access) {}
 
-    /** @param  array{employee_id: string, overtime_type: string, date: string, start_time: string, end_time: string, description: string, reason: string}  $input */
+    /** @param  array{employee_id: string, overtime_type: string, date: string, start_time: string, end_time: string, description: string}  $input */
     public function create(AttendancePeriod $period, array $input): OvertimeEntry
     {
         $employee = Employee::findOrFail($input['employee_id']);
         if (! $period->contains($input['date'])) {
             throw ValidationException::withMessages(['date' => 'Tanggal di luar periode '.$period->label()]);
         }
+        $this->access->ensureEmployeeOn($employee, $input['date']);
         $this->validate($employee, $input, null);
 
-        return DB::transaction(function () use ($input) {
-            $entry = OvertimeEntry::create([
-                'employee_id' => $input['employee_id'],
-                'date' => $input['date'],
-                'start_time' => $input['start_time'],
-                'end_time' => $input['end_time'],
-                'duration_minutes' => OvertimeRules::minutes($input['start_time'], $input['end_time']),
-                'overtime_type' => $input['overtime_type'],
-                'description' => $input['description'],
-                'source' => OvertimeSource::Manual,
-                'created_by' => auth()->id(),
-            ]);
-            OvertimeTrail::record($entry, OvertimeChangeAction::Created, OvertimeSource::Manual, $input['reason'], [], OvertimeTrail::values($entry));
-
-            return $entry;
-        });
+        return OvertimeEntry::create([
+            'employee_id' => $input['employee_id'],
+            'date' => $input['date'],
+            'start_time' => $input['start_time'],
+            'end_time' => $input['end_time'],
+            'duration_minutes' => OvertimeRules::minutes($input['start_time'], $input['end_time']),
+            'overtime_type' => $input['overtime_type'],
+            'description' => $input['description'],
+            'source' => OvertimeSource::Manual,
+            'created_by' => auth()->id(),
+            'updated_by' => auth()->id(),
+        ]);
     }
 
-    /** @param  array{date: string, start_time: string, end_time: string, description: string, reason: string}  $input */
+    /** @param  array{date: string, start_time: string, end_time: string, description: string}  $input */
     public function update(OvertimeEntry $entry, array $input): OvertimeEntry
     {
+        $this->access->ensureEmployeeOn($entry->employee_id, $entry->date);
+        $this->access->ensureEmployeeOn($entry->employee_id, $input['date']);
         $this->ensureNotLocked(new AttendancePeriod($entry->date->format('Y-m')));
         $this->validate($entry->employee, [...$input, 'overtime_type' => $entry->overtime_type->value], $entry);
 
-        return DB::transaction(function () use ($entry, $input) {
-            $old = OvertimeTrail::values($entry);
-            $entry->update([
-                'date' => $input['date'],
-                'start_time' => $input['start_time'],
-                'end_time' => $input['end_time'],
-                'duration_minutes' => OvertimeRules::minutes($input['start_time'], $input['end_time']),
-                'description' => $input['description'],
-                'source' => OvertimeSource::Manual,
-                'import_batch_id' => null,
-            ]);
-            OvertimeTrail::record($entry->refresh(), OvertimeChangeAction::Updated, OvertimeSource::Manual, $input['reason'], $old, OvertimeTrail::values($entry));
+        $entry->update([
+            'date' => $input['date'],
+            'start_time' => $input['start_time'],
+            'end_time' => $input['end_time'],
+            'duration_minutes' => OvertimeRules::minutes($input['start_time'], $input['end_time']),
+            'description' => $input['description'],
+            'source' => OvertimeSource::Manual,
+            'import_batch_id' => null,
+            'updated_by' => auth()->id(),
+        ]);
 
-            return $entry;
-        });
+        return $entry->refresh();
     }
 
-    public function delete(OvertimeEntry $entry, string $reason): void
+    public function delete(OvertimeEntry $entry): void
     {
+        $this->access->ensureEmployeeOn($entry->employee_id, $entry->date);
         $this->ensureNotLocked(new AttendancePeriod($entry->date->format('Y-m')));
 
-        DB::transaction(function () use ($entry, $reason) {
-            OvertimeTrail::record($entry, OvertimeChangeAction::Deleted, OvertimeSource::Manual, $reason, OvertimeTrail::values($entry), []);
-            $entry->delete();
-        });
+        $entry->delete();
     }
 
     /** Aturan yang menolak (422). $current = baris yang sedang diubah (dikecualikan dari tumpang tindih). */
@@ -128,8 +123,6 @@ class OvertimeEntryService
 
     private function ensureNotLocked(AttendancePeriod $period): void
     {
-        if ($period->isLocked()) {
-            throw ValidationException::withMessages(['period' => "Periode upah {$period->label()} sudah dikunci. Lembur bulan itu tidak bisa diubah."]);
-        }
+        $period->ensureNotLocked();
     }
 }

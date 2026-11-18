@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DocumentMode;
 use App\Enums\TransferStatus;
 use App\Enums\TransferType;
+use App\Models\Concerns\Auditable;
 use App\Support\StatusDocument;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -28,7 +29,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class Transfer extends Model
 {
-    use HasFactory, HasUuids;
+    use Auditable, HasFactory, HasUuids;
 
     protected function casts(): array
     {
@@ -95,7 +96,7 @@ class Transfer extends Model
 
     /**
      * Usulan tersimpan -> bentuk isian form (lihat TransferRules), untuk diperiksa ulang
-     * saat scan SK diunggah. Butuh relasi items.placementObjects & items.supervisors.
+     * saat scan SK diunggah. Butuh relasi items.supervisors.
      */
     public function toPayload(): array
     {
@@ -131,7 +132,7 @@ class Transfer extends Model
                 'position_id' => (string) $item->position_id,
                 'assignment_status' => (string) $item->assignment_status,
                 'sub_unit_id' => (string) $item->sub_unit_id,
-                'placement_object_ids' => $item->placementObjects->pluck('id')->all(),
+                'placement_object_id' => (string) $item->placement_object_id,
                 'supervisor_assignment_ids' => $item->supervisors->pluck('id')->all(),
                 'end_date' => $date($item->end_date),
                 'notes' => (string) $item->notes,

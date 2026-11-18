@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\AppendOnly;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -15,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['employee_id', 'cost_center_id', 'effective_date', 'notes', 'created_by'])]
 class EmployeeCostCenter extends Model
 {
-    use AppendOnly, HasUuids;
+    use AppendOnly, Auditable, HasUuids;
 
     protected function casts(): array
     {

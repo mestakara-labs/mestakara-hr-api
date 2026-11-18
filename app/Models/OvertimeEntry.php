@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'employee_id', 'date', 'start_time', 'end_time', 'duration_minutes', 'overtime_type', 'description',
-    'source', 'import_batch_id', 'created_by',
+    'source', 'import_batch_id', 'created_by', 'updated_by',
 ])]
 class OvertimeEntry extends Model
 {
@@ -53,6 +53,12 @@ class OvertimeEntry extends Model
     public function importBatch(): BelongsTo
     {
         return $this->belongsTo(AttendanceImportBatch::class, 'import_batch_id');
+    }
+
+    /** Akun yang terakhir menyimpan baris ini (tanpa riwayat perubahan; penyimpan terakhir yang berlaku). */
+    public function updater(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
     }
 
     /** Durasi lembur (menit) dari jam mulai & selesai "HH:MM"; selesai ≤ mulai = lewat tengah malam. */

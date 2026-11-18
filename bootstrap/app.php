@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureSubUnitAccess;
 use App\Support\ApiResponse;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -21,7 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api/v1',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        // "sub-unit": Admin Sub Unit hanya boleh membuka data sub unitnya (lihat App\Http\Middleware\EnsureSubUnitAccess).
+        $middleware->alias(['sub-unit' => EnsureSubUnitAccess::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $isApi = fn (Request $request) => $request->is('api/*') || $request->expectsJson();

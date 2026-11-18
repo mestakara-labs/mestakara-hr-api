@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['code', 'title', 'division_id', 'brm_level', 'job_grade', 'description'])]
 class Position extends Model
 {
-    use HasFactory, HasUuids;
+    use Auditable, HasFactory, HasUuids;
 
     /** Level BRM yang tersedia: 1 = Manager (tertinggi) sampai 6 = Pelaksana. */
     public const BRM_LEVELS = [1, 2, 3, 4, 5, 6];

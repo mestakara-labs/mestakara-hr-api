@@ -79,13 +79,13 @@ class WageSchemeTest extends TestCase
         $this->scheme($employee, ['base_salary' => 2_500_000, 'working_days' => 26]);   // 96.153,85
         $subUnit = SubUnit::factory()->create(['name' => 'Afdeling Gunung Mas', 'afdeling_code' => 'AFD50']);
         $assignment = PositionAssignment::factory()->for($employee)->create(['sub_unit_id' => $subUnit->id, 'start_date' => '2026-01-01']);
-        $assignment->placementObjects()->attach(PlacementObject::factory()->create(['name' => 'Parkir'])->id);
+        $assignment->update(['placement_object_id' => PlacementObject::factory()->create(['name' => 'Parkir'])->id]);
 
         $this->getJson('/api/v1/wage-schemes')
             ->assertOk()
             ->assertJsonPath('data.0.daily_rate', 96_154)
             ->assertJsonPath('data.0.sub_unit.afdeling_code', 'AFD50')
-            ->assertJsonPath('data.0.placement_objects.0.name', 'Parkir');
+            ->assertJsonPath('data.0.placement_object.name', 'Parkir');
     }
 
     // -------------------------------------------------------------------------

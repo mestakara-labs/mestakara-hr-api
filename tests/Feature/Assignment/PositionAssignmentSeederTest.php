@@ -35,20 +35,20 @@ class PositionAssignmentSeederTest extends TestCase
         $this->assertSame('AFD50', $dzulfi->subUnit->afdeling_code);
 
         // Karyawan casual ikut ditempatkan, lengkap dengan objek penempatannya.
-        $parking = Employee::where('registration_number', '7530')->firstOrFail()->assignments()->with('position', 'placementObjects')->sole();
+        $parking = Employee::where('registration_number', '7530')->firstOrFail()->assignments()->with('position', 'placementObject')->sole();
         $this->assertSame('Karyawan Parkir', $parking->position->title);
-        $this->assertSame(['Parkir'], $parking->placementObjects->pluck('name')->all());
+        $this->assertSame('Parkir', $parking->placementObject->name);
     }
 
     public function test_running_twice_does_not_duplicate_assignments(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $objectLinks = DB::table('assignment_placement_objects')->count();
+        $placedCount = PositionAssignment::whereNotNull('placement_object_id')->count();
 
         $this->seed(PositionAssignmentSeeder::class);
 
         $rows = json_decode(file_get_contents(PositionAssignmentSeeder::DATA_FILE), true);
         $this->assertSame(count($rows), PositionAssignment::count());
-        $this->assertSame($objectLinks, DB::table('assignment_placement_objects')->count());
+        $this->assertSame($placedCount, PositionAssignment::whereNotNull('placement_object_id')->count());
     }
 }

@@ -2,8 +2,8 @@
 
 namespace App\Http\Resources\Payroll;
 
+use App\Http\Resources\Organization\PlacementObjectResource;
 use App\Models\Employee;
-use App\Models\PlacementObject;
 use App\Support\DataPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -48,10 +48,8 @@ class WageSchemeEmployeeResource extends JsonResource
                 'name' => $assignment->subUnit->name,
                 'afdeling_code' => $assignment->subUnit->afdeling_code,
             ],
-            /** [{ id, name }] */
-            'placement_objects' => $assignment === null ? [] : $assignment->placementObjects
-                ->map(fn (PlacementObject $object) => ['id' => $object->id, 'name' => $object->name])
-                ->values(),
+            /** Objek yang berlaku (objek jabatan utama): { id, name }, atau null. */
+            'placement_object' => PlacementObjectResource::summary($assignment?->placementObject),
 
             // --- Data dasar upah yang berlaku ---
             /** Skema upah; null = "Belum diatur". */

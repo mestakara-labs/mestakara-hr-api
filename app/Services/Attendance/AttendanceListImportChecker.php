@@ -7,6 +7,7 @@ use App\Enums\AttendanceSource;
 use App\Enums\EmployeeCategory;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
+use App\Support\SubUnitAccess;
 use Illuminate\Support\Carbon;
 
 /**
@@ -20,13 +21,17 @@ use Illuminate\Support\Carbon;
  *               (data unggahannya ikut dikosongkan)
  *   KONFLIK     tanggal tersimpan dari mobile / manual yang kodenya berbeda dengan file -> tidak ditimpa
  *
+ * Admin Sub Unit (lihat OutsideSubUnit): baris karyawan sub unit lain berstatus "salah" tetapi TIDAK menggagalkan
+ * unggahan (baris lain tetap disimpan); kode pada tanggal di luar masa tugas di sub unitnya diabaikan; karyawan yang
+ * tidak ada di file hanya dikosongkan pada tanggal milik sub unitnya.
+ *
  * Mengunggah ulang MENGGANTIKAN data bersumber import_excel milik karyawan KATEGORI ITU: tanggal yang kosong di file
  * (atau karyawan kategori itu yang tidak ada di file) dan tersimpan dari import_excel akan dikosongkan.
  * Daily Worker tidak punya batas hari kerja (lihat PeriodEmployee::capDays).
  */
 class AttendanceListImportChecker
 {
-    public function __construct(private AttendanceEmployees $attendanceEmployees) {}
+    public function __construct(private AttendanceEmployees $attendanceEmployees, private SubUnitAccess $access) {}
 
     /**
      * @param  list<array{row: int, employee_id: ?string, registration_number: ?string, name: ?string, codes: array<string, ?string>}>  $fileRows
@@ -39,6 +44,7 @@ class AttendanceListImportChecker
         $allEmployees = Employee::all(['id', 'registration_number', 'name', 'employment_status']);
         $byId = $allEmployees->keyBy('id');
         $byRegistration = $allEmployees->whereNotNull('registration_number')->keyBy('registration_number');
+        $outsideSubUnit = OutsideSubUnit::checker($this->access, $period);
 
         $rows = [];
         $changes = [];
@@ -65,6 +71,8 @@ class AttendanceListImportChecker
                     $this->error($result, 'No. Registrasi', 'Bukan karyawan Casual / Daily Worker');
                 } elseif ($employeeCategory !== $category) {
                     $this->error($result, 'No. Registrasi', $employeeCategory->wrongTabMessage());
+                } elseif ($outsideSubUnit($employee->id)) {
+                    OutsideSubUnit::reject($result);
                 } elseif (! $employees->has($employee->id)) {
                     $this->error($result, 'No. Registrasi', 'Karyawan tidak aktif dalam periode '.$period->label());
                 } elseif (isset($seen[$employee->id])) {
@@ -76,6 +84,9 @@ class AttendanceListImportChecker
 
             $item = $result['errors'] === [] ? $employees->get($employee->id) : null;
             $codes = $this->checkCodes($result, $fileRow['codes'], $item, $category);
+            if ($item !== null) {
+                $codes = $this->dropInaccessibleDates($result, $codes, $item);
+            }
 
             if ($result['errors'] === [] && $item !== null) {
                 $capDays = $item->capDays();
@@ -98,7 +109,7 @@ class AttendanceListImportChecker
             $result['employee_id'] = $id;
             $this->warning($result, 'No. Registrasi', 'Karyawan aktif ini tidak ada di file; data hasil unggahan sebelumnya akan dikosongkan');
             foreach ($stored[$id] ?? [] as $date => $day) {
-                if ($day['source'] === AttendanceSource::ImportExcel->value) {
+                if ($day['source'] === AttendanceSource::ImportExcel->value && $item->canAccessOn($date)) {
                     $changes[] = ['employee_id' => $id, 'date' => $date, 'code' => null, 'action' => 'delete'];
                 }
             }
@@ -147,6 +158,31 @@ class AttendanceListImportChecker
             } elseif ($item !== null && ! $item->isActiveOn($date)) {
                 $this->error($result, "Tgl {$day}", "Karyawan tidak aktif pada tanggal {$day}");
             }
+        }
+
+        return $codes;
+    }
+
+    /**
+     * Admin Sub Unit: kode pada tanggal ketika karyawan TIDAK bertugas di sub unitnya diabaikan (data sub unit lain
+     * tidak disentuh), dengan peringatan. Hasilnya kode tanggal yang boleh diakses saja.
+     *
+     * @param  array<string, ?string>  $codes
+     * @return array<string, ?string>
+     */
+    private function dropInaccessibleDates(array &$result, array $codes, PeriodEmployee $item): array
+    {
+        $ignoredDays = [];
+        foreach ($codes as $date => $code) {
+            if (! $item->canAccessOn($date)) {
+                if ($code !== null) {
+                    $ignoredDays[] = Carbon::parse($date)->day;
+                }
+                unset($codes[$date]);
+            }
+        }
+        if ($ignoredDays !== []) {
+            $this->warning($result, 'Tgl '.$ignoredDays[0], 'Kode tanggal '.implode(', ', $ignoredDays).' diabaikan: karyawan tidak bertugas di sub unit Anda pada tanggal itu');
         }
 
         return $codes;
@@ -210,7 +246,7 @@ class AttendanceListImportChecker
     {
         return [
             'row' => $row, 'employee_id' => null, 'registration_number' => $registrationNumber, 'name' => $name,
-            'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [],
+            'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [], 'outside_sub_unit' => false,
         ];
     }
 

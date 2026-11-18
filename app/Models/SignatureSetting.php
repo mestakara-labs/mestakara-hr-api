@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\SignatureDocument;
 use App\Enums\SignatureOwnerType;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -18,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['owner_type', 'owner_id', 'place', 'updated_by'])]
 class SignatureSetting extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     protected function casts(): array
     {

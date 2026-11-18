@@ -2,6 +2,8 @@
 
 namespace App\Services\Payroll;
 
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Enums\PayrollLockAction;
 use App\Enums\PayrollPeriodStatus;
 use App\Enums\SignatureOwnerType;
@@ -12,6 +14,7 @@ use App\Models\PayrollPeriodEvent;
 use App\Models\PayrollSnapshotRow;
 use App\Models\PayrollSnapshotSigner;
 use App\Services\Attendance\AttendancePeriod;
+use App\Services\Audit\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -23,7 +26,7 @@ use Illuminate\Validation\ValidationException;
  *          group_by) + penanda tangan Umum, setiap kelompok, & setiap bidang disimpan sebagai POTRET.
  *          Setelah itu absensi, lembur, potongan, & skema upah yang berlaku ≤ akhir periode ditolak.
  *   buka   wajib alasan; potret dihapus, periode kembali Draf.
- *   Keduanya dicatat di riwayat (payroll_period_events).
+ *   Keduanya dicatat di riwayat (payroll_period_events) dan log audit (dikunci / dibuka).
  */
 class PayrollLockService
 {
@@ -88,6 +91,14 @@ class PayrollLockService
 
     private function log(AttendancePeriod $period, PayrollLockAction $action, ?string $reason): void
     {
+        AuditLogger::record(
+            $action === PayrollLockAction::Lock ? AuditAction::Locked : AuditAction::Unlocked,
+            AuditEntity::PayrollPeriod,
+            $period->period,
+            'Periode Upah '.$period->label(),
+            $reason === null ? [] : [AuditLogger::change('alasan', null, $reason)],
+        );
+
         PayrollPeriodEvent::query()->create([
             'period' => $period->period,
             'action' => $action,

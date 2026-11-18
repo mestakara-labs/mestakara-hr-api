@@ -41,7 +41,7 @@ class TransferStatusController extends Controller
             return ApiResponse::error('Scan SK belum diunggah.', 422, ['signed_file' => ['Unggah scan SK yang sudah ditandatangani']]);
         }
 
-        $transfer->load(['items.placementObjects', 'items.supervisors']);
+        $transfer->load(['items.supervisors']);
         $errors = $rules->errors($transfer->toPayload(), true, $transfer, $signedFile, $transfer->basis_document_file_id !== null);
 
         if (isset($errors['signed_file'])) {

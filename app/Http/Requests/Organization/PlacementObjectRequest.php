@@ -70,8 +70,7 @@ class PlacementObjectRequest extends FormRequest
 
                 $removedButUsed = SubUnit::query()
                     ->whereNotIn('id', $ids)
-                    ->whereHas('assignments', fn ($query) => $query->active()
-                        ->whereHas('placementObjects', fn ($query) => $query->whereKey($object->id)))
+                    ->whereHas('assignments', fn ($query) => $query->active()->where('placement_object_id', $object->id))
                     ->pluck('name');
 
                 if ($removedButUsed->isNotEmpty()) {

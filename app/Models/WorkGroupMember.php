@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\AssignmentPeriod;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -16,7 +17,7 @@ use Illuminate\Support\Carbon;
 #[Fillable(['work_group_id', 'employee_id', 'start_slot_id', 'start_date', 'end_date'])]
 class WorkGroupMember extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     protected function casts(): array
     {

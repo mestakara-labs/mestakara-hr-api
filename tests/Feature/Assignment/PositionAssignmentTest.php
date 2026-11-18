@@ -61,6 +61,24 @@ class PositionAssignmentTest extends TestCase
             ->assertJsonPath('data.position.brm_level', 3);
     }
 
+    public function test_is_primary_marks_the_main_position_whose_object_counts(): void
+    {
+        $employee = Employee::factory()->active()->create();
+        $object = PlacementObject::factory()->create(['name' => 'ATV']);
+        $concurrent = PositionAssignment::factory()->atBrmLevel(2)->for($employee)->create(['assignment_status' => 'Plt', 'placement_object_id' => $object->id]);
+        $main = PositionAssignment::factory()->atBrmLevel(3)->for($employee)->create();
+        $finished = PositionAssignment::factory()->atBrmLevel(1)->for($employee)->finished()->create();
+
+        $rows = collect($this->getJson("/api/v1/position-assignments?employee_id={$employee->id}")->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertTrue($rows[$main->id]['is_primary']);
+        $this->assertFalse($rows[$concurrent->id]['is_primary']);
+        $this->assertFalse($rows[$finished->id]['is_primary']);
+        // Objek jabatan rangkap tetap tersimpan & tampil (front end menandainya "tidak dihitung").
+        $this->assertSame('ATV', $rows[$concurrent->id]['placement_object']['name']);
+        $this->assertNull($rows[$main->id]['placement_object']);
+    }
+
     public function test_organization_lists_active_holders_with_supervisors(): void
     {
         $manager = PositionAssignment::factory()->atBrmLevel(1)->create();
@@ -78,7 +96,7 @@ class PositionAssignmentTest extends TestCase
     {
         $object = PlacementObject::factory()->create();
         $assignment = PositionAssignment::factory()->create();
-        $assignment->placementObjects()->attach($object);
+        $assignment->update(['placement_object_id' => $object->id]);
 
         $this->deleteJson("/api/v1/positions/{$assignment->position_id}")->assertConflict();
         $this->deleteJson("/api/v1/sub-units/{$assignment->sub_unit_id}")->assertConflict();
@@ -98,7 +116,7 @@ class PositionAssignmentTest extends TestCase
         $subUnit = SubUnit::factory()->create();
         $object = PlacementObject::factory()->hasAttached($subUnit)->create();
         $active = PositionAssignment::factory()->for($subUnit)->create();
-        $active->placementObjects()->attach($object);
+        $active->update(['placement_object_id' => $object->id]);
         PositionAssignment::factory()->finished()->for($subUnit)->create();
 
         $this->getJson("/api/v1/sub-units/{$subUnit->id}")->assertJsonPath('data.assignment_count', 1);
@@ -109,7 +127,7 @@ class PositionAssignmentTest extends TestCase
     {
         [$gunungMas, $malabar] = SubUnit::factory()->count(2)->create();
         $object = PlacementObject::factory()->hasAttached([$gunungMas, $malabar])->create();
-        PositionAssignment::factory()->for($gunungMas)->create()->placementObjects()->attach($object);
+        PositionAssignment::factory()->for($gunungMas)->create(['placement_object_id' => $object->id]);
 
         $this->putJson("/api/v1/placement-objects/{$object->id}", [
             'name' => $object->name, 'category_id' => $object->category_id,

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\SchedulePeriodStatus;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -14,12 +15,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Status Draf -> Terbit -> Terkunci (lihat App\Enums\SchedulePeriodStatus).
  */
 #[Fillable([
-    'work_group_id', 'month', 'status', 'generated_at', 'generated_by',
+    'work_group_id', 'sub_unit_id', 'month', 'status', 'generated_at', 'generated_by',
     'published_at', 'published_by', 'locked_at', 'locked_by',
 ])]
 class SchedulePeriod extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     protected function casts(): array
     {

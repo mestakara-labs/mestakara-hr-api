@@ -11,20 +11,18 @@ use Illuminate\Validation\Validator;
 /**
  * Tambah / ubah / hapus SATU baris lembur oleh admin (hasilnya bersumber "manual"):
  *
- *   POST   { period, employee_id, overtime_type, date, start_time, end_time, description, reason }
- *   PUT    { date, start_time, end_time, description, reason }
- *   DELETE { reason }
+ *   POST   { period, employee_id, overtime_type, date, start_time, end_time, description }
+ *   PUT    { date, start_time, end_time, description }
+ *   DELETE (tanpa isian)
  *
- * Alasan wajib (min. 5 karakter). Jam selesai lebih kecil dari jam mulai = lewat tengah malam.
+ * Jam selesai lebih kecil dari jam mulai = lewat tengah malam. Riwayat perubahan tidak disimpan, jadi `reason`
+ * (alasan) tidak diperlukan lagi; kalau tetap dikirim, diabaikan.
  */
 class OvertimeEntryRequest extends FormRequest
 {
     public function rules(): array
     {
-        $rules = [
-            /** Alasan perubahan (min. 5 karakter). */
-            'reason' => ['required', 'string', 'min:5', 'max:500'],
-        ];
+        $rules = [];
 
         if ($this->isMethod('DELETE')) {
             return $rules;
@@ -55,8 +53,6 @@ class OvertimeEntryRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'reason.required' => 'Alasan wajib diisi',
-            'reason.min' => 'Alasan minimal 5 karakter',
             'date.required' => 'Tanggal wajib diisi',
             'date.date_format' => 'Tanggal harus berformat YYYY-MM-DD',
             'start_time.required' => 'Jam mulai wajib diisi',

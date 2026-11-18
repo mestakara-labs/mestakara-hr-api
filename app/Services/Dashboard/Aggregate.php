@@ -8,8 +8,8 @@ namespace App\Services\Dashboard;
  *   jumlah nilai   ->  $value mengembalikan angka (mis. upah diterima)
  *   hitung orang   ->  $distinct = true, $value mengembalikan id karyawan (orang yang sama dihitung sekali per kelompok)
  *
- * Objek penempatan & kategori objek bisa lebih dari satu per karyawan; karyawan dihitung di SETIAP nilainya, jadi
- * jumlah antar-kelompok dimensi itu bisa lebih besar dari total.
+ * Setiap karyawan masuk tepat satu kelompok per dimensi (objek penempatan = objek jabatan utama), jadi jumlah
+ * antar-kelompok selalu sama dengan total.
  */
 class Aggregate
 {

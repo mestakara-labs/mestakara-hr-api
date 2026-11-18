@@ -32,6 +32,11 @@ class EmployeeService
             $this->savePhoto($employee, $request);
             $employee->save();
 
+            // NIK akun login disalin dari karyawan (lihat UserRequest::accountData), jadi ikut diperbarui.
+            if ($employee->wasChanged('nik')) {
+                $employee->user?->update(['nik' => $employee->nik]);
+            }
+
             $this->saveEducations($employee, $request);
             $this->saveFamilyMembers($employee, $request->validated('family_members'));
 

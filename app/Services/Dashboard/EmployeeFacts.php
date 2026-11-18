@@ -16,8 +16,8 @@ use Illuminate\Support\Carbon;
  * Setiap fakta baru DIHITUNG saat pertama dibaca lalu disimpan, karena dashboard membuat fakta untuk ratusan karyawan
  * × banyak tanggal sementara satu widget biasanya hanya memakai satu-dua fakta (mis. filter Sub Unit).
  *
- * Nilai satu dimensi dibaca lewat values(), selalu berupa daftar [{ key, label }] karena objek penempatan &
- * kategori objek bisa lebih dari satu. Tanpa nilai = key "tanpa" (mis. "Tanpa Bidang").
+ * Nilai satu dimensi dibaca lewat values() sebagai daftar [{ key, label }] berisi tepat satu nilai: setiap karyawan
+ * masuk tepat satu kelompok (objek penempatan = objek jabatan utama). Tanpa nilai = key "tanpa" (mis. "Tanpa Bidang").
  */
 class EmployeeFacts
 {
@@ -52,30 +52,22 @@ class EmployeeFacts
         get => $this->mainAssignment()?->subUnit?->name;
     }
 
-    /** @var array<string, string> [id => nama] */
-    public array $placementObjects {
-        get => $this->remember('placementObjects', function () {
-            $objects = [];
-            foreach ($this->mainAssignment()?->placementObjects ?? [] as $object) {
-                $objects[$object->id] = $object->name;
-            }
-
-            return $objects;
-        });
+    /** Objek yang berlaku = objek jabatan utama (objek jabatan rangkap tidak dihitung). */
+    public ?string $placementObjectId {
+        get => $this->mainAssignment()?->placementObject?->id;
     }
 
-    /** @var array<string, string> [id kategori => nama kategori] */
-    public array $segments {
-        get => $this->remember('segments', function () {
-            $segments = [];
-            foreach ($this->mainAssignment()?->placementObjects ?? [] as $object) {
-                if ($object->category !== null) {
-                    $segments[$object->category->id] = $object->category->name;
-                }
-            }
+    public ?string $placementObjectName {
+        get => $this->mainAssignment()?->placementObject?->name;
+    }
 
-            return $segments;
-        });
+    /** Kategori objek yang berlaku (Segmen). */
+    public ?string $segmentId {
+        get => $this->mainAssignment()?->placementObject?->category?->id;
+    }
+
+    public ?string $segmentName {
+        get => $this->mainAssignment()?->placementObject?->category?->name;
     }
 
     /** @var array{id: string, code: string, name: string}|null */
@@ -159,15 +151,12 @@ class EmployeeFacts
     public function values(string $dimension, ?array $payrollRow = null): array
     {
         $one = fn (?string $key, ?string $label) => [['key' => $key ?? self::NONE_KEY, 'label' => $key === null ? Dimensions::noneLabel($dimension) : (string) $label]];
-        $many = fn (array $items) => $items === []
-            ? [['key' => self::NONE_KEY, 'label' => Dimensions::noneLabel($dimension)]]
-            : array_map(fn (string $key, string $label) => ['key' => $key, 'label' => $label], array_keys($items), $items);
 
         return match ($dimension) {
             'division' => $payrollRow === null ? $one($this->divisionId, $this->divisionName) : $one($payrollRow['division_id'], $payrollRow['division_name']),
             'sub_unit' => $one($this->subUnitId, $this->subUnitName),
-            'placement_object' => $many($this->placementObjects),
-            'segment' => $many($this->segments),
+            'placement_object' => $one($this->placementObjectId, $this->placementObjectName),
+            'segment' => $one($this->segmentId, $this->segmentName),
             'cost_center' => $payrollRow === null
                 ? $one($this->costCenter['id'] ?? null, isset($this->costCenter) ? "{$this->costCenter['code']} — {$this->costCenter['name']}" : null)
                 : $one($payrollRow['cost_center_id'], "{$payrollRow['cost_center_code']} — {$payrollRow['cost_center_name']}"),

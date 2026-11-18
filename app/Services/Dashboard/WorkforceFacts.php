@@ -4,6 +4,7 @@ namespace App\Services\Dashboard;
 
 use App\Models\Employee;
 use App\Services\EmployeeStatusService;
+use App\Support\SubUnitAccess;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 
@@ -16,7 +17,7 @@ class WorkforceFacts
 {
     private const RELATIONS = [
         'activationItems.activation', 'terminationItems.termination',
-        'assignments.position.division', 'assignments.subUnit', 'assignments.placementObjects.category',
+        'assignments.position.division', 'assignments.subUnit', 'assignments.placementObject.category',
         'educations', 'wageSchemes.payrollGroup', 'costCenterHistories.costCenter', 'bankAccounts',
     ];
 
@@ -26,23 +27,31 @@ class WorkforceFacts
     /** @var array<string, array<string, EmployeeFacts>> [tanggal => [id karyawan => fakta]] */
     private array $factsByDate = [];
 
-    public function __construct(private EmployeeStatusService $statusService)
+    public function __construct(private EmployeeStatusService $statusService, private SubUnitAccess $access)
     {
         $this->statusService->rememberEvents();
     }
 
     /**
      * Fakta semua karyawan (apa pun statusnya) pada tanggal itu, dikunci id karyawan.
+     * Admin Sub Unit: hanya karyawan sub unitnya pada tanggal itu (lihat SubUnitAccess).
      *
      * @return array<string, EmployeeFacts>
      */
     public function on(Carbon $date): array
     {
-        return $this->forEmployees($date, $this->employees()->keys()->all());
+        // Admin Sub Unit: hanya karyawan yang punya penugasan di sub unitnya pada tanggal itu.
+        $visibleIds = $this->employees()
+            ->filter(fn (Employee $employee) => $this->access->seesLoadedEmployee($employee, $date, $date))
+            ->keys()
+            ->all();
+
+        return $this->forEmployees($date, $visibleIds);
     }
 
     /**
      * Fakta beberapa karyawan saja pada tanggal itu (mis. Casual & DW di Daftar Upah), dikunci id karyawan.
+     * TIDAK disaring sub unit: pemanggil menyaring sendiri (lihat PayrollMonths).
      *
      * @param  list<string>  $employeeIds
      * @return array<string, EmployeeFacts>
@@ -73,7 +82,7 @@ class WorkforceFacts
     }
 
     /**
-     * Semua karyawan beserta relasinya (dimuat sekali), dikunci id, urut nama. Dipakai juga kalkulator Daftar Upah
+     * Semua karyawan beserta relasinya (dimuat sekali), dikunci id, urut nama. TIDAK disaring sub unit. Dipakai juga kalkulator Daftar Upah
      * dashboard (lihat PayrollMonths) supaya karyawan tidak dimuat dua kali.
      *
      * @return Collection<string, Employee>

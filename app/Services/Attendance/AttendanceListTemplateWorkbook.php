@@ -165,7 +165,7 @@ class AttendanceListTemplateWorkbook
                 'position' => $item->positionTitle(),
                 'sub_unit' => $item->subUnit()['name'] ?? null,
                 'afdeling_code' => $item->subUnit()['afdeling_code'] ?? null,
-                'placement_objects' => $item->placementObjectNames() ?: null,
+                'placement_object' => $item->placementObjectName() ?: null,
                 'payroll_group' => $item->payrollGroupName(),
                 'cost_center_code' => $item->costCenter?->costCenter->code,
                 'cost_center_name' => $item->costCenter?->costCenter->name,

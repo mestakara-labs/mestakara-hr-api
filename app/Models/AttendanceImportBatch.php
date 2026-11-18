@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Setiap batch milik satu kategori karyawan (Casual / Daily Worker).
  */
 #[Fillable([
-    'period', 'import_type', 'employee_category', 'file_name', 'uploaded_by',
+    'period', 'import_type', 'employee_category', 'sub_unit_id', 'file_name', 'uploaded_by',
     'total_rows', 'created_count', 'updated_count', 'deleted_count', 'skipped_count', 'conflict_count', 'status',
 ])]
 class AttendanceImportBatch extends Model

@@ -3,16 +3,19 @@
 namespace App\Services\Attendance;
 
 use App\Enums\EmploymentStatus;
+use App\Http\Resources\Organization\PlacementObjectResource;
 use App\Models\Employee;
 use App\Models\EmployeeCostCenter;
 use App\Models\EmployeeWageScheme;
-use App\Models\PlacementObject;
 use App\Models\PositionAssignment;
 use Illuminate\Support\Carbon;
 
 /**
  * Satu karyawan Casual / Daily Worker dalam satu periode absensi: tanggal-tanggal aktifnya, penempatan
  * (jabatan utama pada tanggal acuan), serta skema upah & cost center yang berlaku. Dibuat oleh AttendanceEmployees.
+ *
+ * Tanggal yang BOLEH DIAKSES akun login (Admin Sub Unit: hanya tanggal ketika karyawan bertugas di sub unitnya,
+ * lihat SubUnitAccess::datesOf) disimpan terpisah dari tanggal aktif. null = semua tanggal (Admin SDM).
  */
 class PeriodEmployee
 {
@@ -28,8 +31,25 @@ class PeriodEmployee
         public readonly ?EmployeeCostCenter $costCenter = null,
         /** Tanggal acuan penempatan, skema, cost center, & rekening (tanggal acuan periode atau tanggal aktif terakhir). */
         public readonly ?Carbon $referenceDate = null,
+        ?array $accessibleDates = null,
     ) {
         $this->activeDates = array_fill_keys($activeDates, true);
+        $this->accessibleDates = $accessibleDates === null ? null : array_fill_keys($accessibleDates, true);
+    }
+
+    /** @var array<string, true>|null tanggal yang boleh diakses akun login; null = semua */
+    private ?array $accessibleDates;
+
+    /** Data tanggal itu boleh dilihat & diubah akun login (Admin Sub Unit: tanggal bertugas di sub unitnya)? */
+    public function canAccessOn(string $date): bool
+    {
+        return $this->accessibleDates === null || isset($this->accessibleDates[$date]);
+    }
+
+    /** Akun login dibatasi ke sebagian tanggal saja? */
+    public function hasLimitedDates(): bool
+    {
+        return $this->accessibleDates !== null;
     }
 
     public function isActiveOn(string $date): bool
@@ -51,19 +71,20 @@ class PeriodEmployee
         return $subUnit === null ? null : ['id' => $subUnit->id, 'name' => $subUnit->name, 'afdeling_code' => $subUnit->afdeling_code];
     }
 
-    /** @return list<array{id: string, name: string}> */
-    public function placementObjects(): array
+    /**
+     * Objek yang berlaku (objek jabatan utama): { id, name }, atau null.
+     *
+     * @return array{id: string, name: string}|null
+     */
+    public function placementObject(): ?array
     {
-        return $this->assignment === null ? [] : $this->assignment->placementObjects
-            ->map(fn (PlacementObject $object) => ['id' => $object->id, 'name' => $object->name])
-            ->values()
-            ->all();
+        return PlacementObjectResource::summary($this->assignment?->placementObject);
     }
 
-    /** Nama objek penempatan dipisah koma, mis. "Parkir, Tiket". */
-    public function placementObjectNames(): string
+    /** Nama objek yang berlaku, mis. "Parkir"; "" = tanpa objek. */
+    public function placementObjectName(): string
     {
-        return implode(', ', array_column($this->placementObjects(), 'name'));
+        return $this->assignment?->placementObject?->name ?? '';
     }
 
     /** Jabatan utama pada tanggal acuan, atau null kalau belum ditempatkan. */

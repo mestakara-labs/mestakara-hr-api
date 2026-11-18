@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources\Assignment;
 
-use App\Models\PlacementObject;
 use App\Models\PositionAssignment;
 use App\Services\FileStorage;
 use Illuminate\Http\Request;
@@ -18,7 +17,7 @@ class AssignmentResource extends JsonResource
 {
     /** Relasi yang dibutuhkan resource ini (pakai dengan ->with() / ->load()). */
     public const RELATIONS = [
-        'employee', 'position.division', 'subUnit', 'placementObjects.category',
+        'employee.activeAssignments.position', 'position.division', 'subUnit', 'placementObject.category',
         'supervisors.employee', 'supervisors.position', 'decreeFile', 'transfer',
     ];
 
@@ -41,14 +40,19 @@ class AssignmentResource extends JsonResource
                 'division_name' => $this->position->division?->name,
             ],
             'sub_unit' => ['id' => $this->subUnit->id, 'name' => $this->subUnit->name],
-            /** Objek penempatan (boleh lebih dari satu, boleh kosong). */
-            'placement_objects' => $this->placementObjects->map(fn (PlacementObject $object) => [
-                'id' => $object->id,
-                'name' => $object->name,
-                'category_name' => $object->category->name,
-            ]),
+            /** Objek penempatan (paling banyak satu); null = tanpa objek. */
+            'placement_object' => $this->placementObject === null ? null : [
+                'id' => $this->placementObject->id,
+                'name' => $this->placementObject->name,
+                'category_name' => $this->placementObject->category->name,
+            ],
             /** Definitif / Penugasan / Pj / Plt / Plh / Ptr. */
             'assignment_status' => $this->assignment_status,
+            /**
+             * true = jabatan utama karyawan hari ini, jadi objeknya yang dihitung. Selalu false untuk penugasan yang
+             * tidak aktif. Objek jabatan rangkap (false) tetap tersimpan tetapi "tidak dihitung".
+             */
+            'is_primary' => $this->isActive() && $this->employee->mainAssignment()?->id === $this->id,
             /** Atasan langsung (penugasan milik atasan), boleh lebih dari satu. */
             'supervisors' => $this->supervisors->map(fn (PositionAssignment $supervisor) => self::supervisorSummary($supervisor)),
             /** TMT mulai, YYYY-MM-DD. */

@@ -170,6 +170,17 @@ class EmployeeTest extends TestCase
         $this->assertCount(0, Storage::disk('local')->allFiles());
     }
 
+    public function test_changing_employee_nik_also_changes_the_login_account_nik(): void
+    {
+        $id = $this->post('/api/v1/employees', $this->fullForm(), ['Accept' => 'application/json'])->json('data.id');
+        $account = User::factory()->create(['employee_id' => $id, 'nik' => '20230001']);
+
+        $this->put("/api/v1/employees/{$id}", $this->fullForm(['nik' => '20239999']), ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $this->assertSame('20239999', $account->refresh()->nik);
+    }
+
     public function test_files_endpoint_returns_photo_and_404_for_missing_file(): void
     {
         $id = $this->post('/api/v1/employees', $this->fullForm([

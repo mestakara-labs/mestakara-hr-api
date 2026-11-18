@@ -182,8 +182,9 @@ class PayrollTest extends TestCase
     {
         $this->postJson('/api/v1/payroll/lock', ['period' => '2026-10'])->assertOk();
 
-        $this->putJson("/api/v1/employees/{$this->ani->id}/attendance", ['date' => '2026-10-25', 'status_code' => 'K', 'reason' => 'Koreksi'])
-            ->assertStatus(423);
+        $this->putJson("/api/v1/employees/{$this->ani->id}/attendance", ['date' => '2026-10-25', 'status_code' => 'K'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('period');
         $this->postJson('/api/v1/overtime-entries', [
             'period' => '2026-10', 'employee_id' => $this->ani->id, 'overtime_type' => 'reguler', 'date' => '2026-10-06',
             'start_time' => '17:00', 'end_time' => '18:00', 'description' => 'Acara', 'reason' => 'Tambahan lembur',

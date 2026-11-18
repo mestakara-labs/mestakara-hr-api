@@ -5,6 +5,8 @@ namespace App\Services\Attendance;
 use App\Enums\AttendanceImportType;
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceWriteOutcome;
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Enums\EmployeeCategory;
 use App\Enums\ImportBatchStatus;
 use App\Enums\OvertimeSource;
@@ -15,7 +17,9 @@ use App\Models\AttendanceImportConflict;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\OvertimeEntry;
+use App\Services\Audit\AuditLogger;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\UploadedFile;
@@ -27,7 +31,7 @@ use Illuminate\Support\Facades\DB;
  *
  *   template()  file .xlsx berisi data tersimpan periode itu (karyawan kategori itu saja)
  *   preview()   baca & periksa file, TIDAK menyimpan
- *   store()     simpan kalau tidak ada baris salah (422 kalau ada; 423 kalau periode dikunci):
+ *   store()     simpan kalau tidak ada baris salah (422 kalau ada, juga kalau periode dikunci):
  *               batch lama jenis & kategori itu -> "diganti", batch baru -> "aktif", lalu
  *               daftar hadir: setiap tanggal ditulis / dikosongkan lewat AttendanceDayService (sumber import_excel)
  *               lembur:       lembur jenis itu bersumber import_excel milik karyawan kategori itu di periode itu
@@ -45,6 +49,7 @@ class AttendanceImportService
         private AttendanceListTemplateWorkbook $listWorkbook,
         private OvertimeTemplateWorkbook $overtimeWorkbook,
         private AttendanceDayService $dayService,
+        private SubUnitAccess $access,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -58,8 +63,11 @@ class AttendanceImportService
 
         if ($type === AttendanceImportType::AttendanceList) {
             $codes = [];
-            $this->daysOf($period)->whereIn('employee_id', $employees->keys())->each(function (AttendanceDay $day) use (&$codes) {
-                $codes[$day->employee_id][$day->date->toDateString()] = $day->status_code->value;
+            // Admin Sub Unit: tanggal ketika karyawan bertugas di sub unit lain dibiarkan kosong.
+            $this->daysOf($period)->whereIn('employee_id', $employees->keys())->each(function (AttendanceDay $day) use (&$codes, $employees) {
+                if ($employees->get($day->employee_id)->canAccessOn($day->date->toDateString())) {
+                    $codes[$day->employee_id][$day->date->toDateString()] = $day->status_code->value;
+                }
             });
             $holidays = Holiday::query()
                 ->where('date', '>=', $period->start()->toDateString())
@@ -73,6 +81,7 @@ class AttendanceImportService
 
         $entries = $this->overtimeOf($period, OvertimeImportChecker::overtimeType($type))
             ->whereIn('employee_id', $employees->keys())
+            ->filter(fn (OvertimeEntry $entry) => $employees->get($entry->employee_id)->canAccessOn($entry->date->toDateString()))
             ->load('employee')
             ->sortBy(fn (OvertimeEntry $entry) => [$entry->date->toDateString(), $entry->employee->name, $entry->start_time])
             ->values();
@@ -90,7 +99,11 @@ class AttendanceImportService
     {
         $from = $period->start()->toDateString();
         $to = $period->end()->addDay()->toDateString();
-        $ofCategory = fn ($query) => $query->whereIn('employee_id', Employee::query()->select('id')->where('employment_status', $category->employmentStatus()));
+        // Admin Sub Unit: hanya karyawan yang bertugas di sub unitnya dalam periode itu.
+        $ofCategory = fn ($query) => $query->whereIn('employee_id', $this->access
+            ->scopeEmployeesBetween(Employee::query(), $period->start(), $period->end())
+            ->select('id')
+            ->where('employment_status', $category->employmentStatus()));
         $overtime = OvertimeEntry::query()
             ->where('date', '>=', $from)
             ->where('date', '<', $to)
@@ -140,17 +153,20 @@ class AttendanceImportService
         $this->rejectInvalidRows($result['rows']);
 
         return DB::transaction(function () use ($period, $type, $category, $file, $result) {
+            // Admin Sub Unit hanya mengganti batch sub unitnya; Admin SDM (seluruh karyawan) mengganti semua batch.
             AttendanceImportBatch::query()
                 ->where('period', $period->period)
                 ->where('import_type', $type)
                 ->where('employee_category', $category)
                 ->where('status', ImportBatchStatus::Active)
+                ->when($this->access->isLimited(), fn ($query) => $query->where('sub_unit_id', $this->access->subUnitId))
                 ->update(['status' => ImportBatchStatus::Replaced]);
 
             $batch = AttendanceImportBatch::create([
                 'period' => $period->period,
                 'import_type' => $type,
                 'employee_category' => $category,
+                'sub_unit_id' => $this->access->subUnitId,
                 'file_name' => $file->getClientOriginalName(),
                 'uploaded_by' => auth()->id(),
                 'total_rows' => $result['summary']['total_rows'],
@@ -172,6 +188,8 @@ class AttendanceImportService
                 ]);
             }
 
+            $this->audit($batch, $period, $result['rows'], [...$counts, 'conflicts' => count($result['conflicts']) + $counts['conflicts']]);
+
             $batch->update([
                 'created_count' => $counts['created'],
                 'updated_count' => $counts['updated'],
@@ -187,6 +205,33 @@ class AttendanceImportService
         });
     }
 
+    /**
+     * Satu entri log audit ringkas per unggahan (bukan per sel), mis. "Unggah Daftar Hadir Casual Oktober 2026"
+     * dengan isian diproses / ditolak / dibuat / diubah / dihapus / konflik.
+     *
+     * @param  array<string, int>  $counts
+     */
+    private function audit(AttendanceImportBatch $batch, AttendancePeriod $period, array $rows, array $counts): void
+    {
+        $rejected = count(array_filter($rows, fn (array $row) => $row['status'] === 'salah'));
+        $summary = [
+            'baris_diproses' => count($rows) - $rejected,
+            'baris_ditolak' => $rejected,
+            'dibuat' => $counts['created'],
+            'diubah' => $counts['updated'],
+            'dihapus' => $counts['deleted'],
+            'konflik' => $counts['conflicts'],
+        ];
+
+        AuditLogger::record(
+            AuditAction::Uploaded,
+            AuditEntity::AttendanceUpload,
+            $batch->id,
+            "Unggah {$batch->import_type->label()} {$batch->employee_category->label()} {$period->label()} ({$batch->file_name})",
+            array_map(fn (string $field, int $value) => AuditLogger::change($field, null, $value), array_keys($summary), $summary),
+        );
+    }
+
     private function check(AttendancePeriod $period, AttendanceImportType $type, EmployeeCategory $category, UploadedFile $file): array
     {
         return $type === AttendanceImportType::AttendanceList
@@ -194,12 +239,15 @@ class AttendanceImportService
             : $this->overtimeChecker->check($period, $type, $category, $this->overtimeReader->rows($file, $period, $type));
     }
 
-    /** Tolak simpan (422) kalau masih ada baris salah: errors["rows.<baris>"] = ["Kolom: pesan", …]. */
+    /**
+     * Tolak simpan (422) kalau masih ada baris salah: errors["rows.<baris>"] = ["Kolom: pesan", …].
+     * Baris karyawan sub unit lain (Admin Sub Unit) tidak dihitung: baris itu dilewati, sisanya tetap disimpan.
+     */
     private function rejectInvalidRows(array $rows): void
     {
         $errors = [];
         foreach ($rows as $row) {
-            if ($row['status'] === 'salah') {
+            if ($row['status'] === 'salah' && ! OutsideSubUnit::isOnlyReason($row)) {
                 $errors['rows.'.$row['row']] = array_map(fn (array $error) => "{$error['column']}: {$error['message']}", $row['errors']);
             }
         }
@@ -224,7 +272,7 @@ class AttendanceImportService
             'values' => $change['code'] === null ? null : ['status_code' => $change['code']],
         ], $result['changes']);
 
-        foreach ($this->dayService->writeMany($items, AttendanceSource::ImportExcel, null, $batch) as $outcome) {
+        foreach ($this->dayService->writeMany($items, AttendanceSource::ImportExcel, $batch) as $outcome) {
             match ($outcome) {
                 AttendanceWriteOutcome::Created => $counts['created']++,
                 AttendanceWriteOutcome::Updated => $counts['updated']++,
@@ -246,8 +294,12 @@ class AttendanceImportService
         // SEMUA karyawan KATEGORI ITU, termasuk yang tidak ada di file. Manual / mobile & kategori lain tidak disentuh.
         $replacedSources = OvertimeImportChecker::replacedSources($overtimeType);
         $categoryIds = Employee::query()->where('employment_status', $category->employmentStatus())->pluck('id')->flip();
+        // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
+        $canAccess = $this->attendanceEmployees->accessChecker($period);
         $deleted = $this->overtimeOf($period, $overtimeType)
-            ->filter(fn (OvertimeEntry $entry) => in_array($entry->source, $replacedSources, true) && $categoryIds->has($entry->employee_id))
+            ->filter(fn (OvertimeEntry $entry) => in_array($entry->source, $replacedSources, true)
+                && $categoryIds->has($entry->employee_id)
+                && $canAccess($entry->employee_id, $entry->date->toDateString()))
             ->each(fn (OvertimeEntry $entry) => $entry->delete())
             ->count();
 
@@ -259,6 +311,7 @@ class AttendanceImportService
                 'source' => OvertimeSource::ImportExcel,
                 'import_batch_id' => $batch->id,
                 'created_by' => auth()->id(),
+                'updated_by' => auth()->id(),
             ]);
         }
 

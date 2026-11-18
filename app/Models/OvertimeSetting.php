@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
+use App\Services\Audit\AuditLogger;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +19,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class OvertimeSetting extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     /** Nilai bawaan saat pengaturan pertama kali dibuat. */
     public const DEFAULTS = [
@@ -43,8 +45,9 @@ class OvertimeSetting extends Model
     /** Pengaturan yang berlaku (dibuat dengan nilai bawaan kalau belum ada). */
     public static function current(): self
     {
+        // Baris bawaan yang dibuat otomatis saat pertama dibaca bukan perubahan pengguna: tidak dicatat di log audit.
         return self::query()->with('updater')->first()
-            ?? self::create(self::DEFAULTS)->load('updater');
+            ?? AuditLogger::withoutAuditing(fn () => self::create(self::DEFAULTS))->load('updater');
     }
 
     public function updater(): BelongsTo

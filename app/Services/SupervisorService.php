@@ -2,8 +2,11 @@
 
 namespace App\Services;
 
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Models\PositionAssignment;
 use App\Models\SupervisorChange;
+use App\Services\Audit\AuditLogger;
 
 /**
  * SATU-SATUNYA tempat mengganti atasan langsung sebuah penugasan.
@@ -47,7 +50,30 @@ class SupervisorService
         $change->newSupervisors()->attach($newSupervisorIds);
         $assignment->supervisors()->sync($newSupervisorIds);
 
+        AuditLogger::record(AuditAction::Updated, AuditEntity::SupervisorChange, $assignment->id, $this->assignmentLabel($assignment), [
+            AuditLogger::change('atasan', $this->supervisorNames($previousIds), $this->supervisorNames($newSupervisorIds)),
+        ]);
+
         return $change;
+    }
+
+    /** "Ani — Pemandu Wisata" (karyawan & jabatan penugasan) untuk log audit. */
+    private function assignmentLabel(PositionAssignment $assignment): string
+    {
+        $assignment->loadMissing(['employee', 'position']);
+
+        return "{$assignment->employee->name} — {$assignment->position->title}";
+    }
+
+    /** Nama atasan dipisah koma (kosong = tanpa atasan) untuk log audit. */
+    private function supervisorNames(array $assignmentIds): ?string
+    {
+        $names = PositionAssignment::with(['employee', 'position'])->findMany($assignmentIds)
+            ->map(fn (PositionAssignment $supervisor) => $this->assignmentLabel($supervisor))
+            ->sort()
+            ->implode(', ');
+
+        return $names === '' ? null : $names;
     }
 
     /** Apakah daftar atasan sekarang sudah sama dengan daftar baru? (urutan tidak berpengaruh) */

@@ -15,6 +15,7 @@
 |
 */
 
+use App\Http\Controllers\Api\V1\Account\UserController;
 use App\Http\Controllers\Api\V1\Activation\EmployeeActivationController;
 use App\Http\Controllers\Api\V1\Assignment\PositionAssignmentController;
 use App\Http\Controllers\Api\V1\Assignment\SupervisorController;
@@ -23,6 +24,7 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeDwController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeEntryController;
+use App\Http\Controllers\Api\V1\Audit\AuditLogController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Dashboard\AnalyticsController;
 use App\Http\Controllers\Api\V1\Dashboard\DashboardController;
@@ -71,135 +73,204 @@ Route::post('/login', [AuthController::class, 'login']);
 // ---------------------------------------------------------------------------
 Route::middleware('auth:sanctum')->group(function () {
 
-    // --- Akun login -------------------------------------------------------
+    // --- Akun login (semua peran) ------------------------------------------
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
-    // --- Dashboard ------------------------------------------------------------
-    Route::get('/dashboard', [DashboardController::class, 'index']);
-    Route::get('/dashboard/filter-options', [DashboardController::class, 'filterOptions']);
-    Route::get('/dashboard/widgets/{key}', [DashboardController::class, 'widget']);
-    Route::get('/analytics', [AnalyticsController::class, 'index']);
-    Route::get('/analytics/export', [AnalyticsController::class, 'export']);
+    /*
+     * HAK AKSES: setiap route di bawah ini dijaga middleware "can:<ability>" (daftar ability: App\Enums\Ability,
+     * matriks peran: UserRole::abilities()). Tanpa ability = 403 "Anda tidak memiliki akses ke data ini.".
+     * Route baru WAJIB diberi "can:" (diperiksa tests/Feature/Auth/RouteAbilityTest).
+     *
+     * "sub-unit" = Admin Sub Unit hanya boleh membuka data sub unitnya (403), lihat App\Http\Middleware\EnsureSubUnitAccess.
+     *
+     * Data master: membaca (index, show) cukup master.lihat, menulis (store, update, destroy) butuh master.kelola.
+     */
+    $masterResource = fn (string $name, string $controller) => Route::apiResource($name, $controller)
+        ->middlewareFor(['index', 'show'], 'can:master.lihat')
+        ->middlewareFor(['store', 'update', 'destroy'], 'can:master.kelola');
 
-    // --- Organisasi & Jabatan ----------------------------------------------
+    // --- Dashboard & Analitik --------------------------------------------------
+    Route::middleware('can:dashboard.lihat')->group(function () {
+        Route::get('/dashboard', [DashboardController::class, 'index']);
+        Route::get('/dashboard/filter-options', [DashboardController::class, 'filterOptions']);
+        Route::get('/dashboard/widgets/{key}', [DashboardController::class, 'widget']);
+    });
+    Route::middleware('can:analitik.lihat')->group(function () {
+        Route::get('/analytics', [AnalyticsController::class, 'index']);
+        Route::get('/analytics/export', [AnalyticsController::class, 'export']);
+    });
+
+    // --- Organisasi & Jabatan (master) ----------------------------------------
     // apiResource = 5 route: GET daftar, POST tambah, GET detail, PUT ubah, DELETE hapus.
-    Route::get('/organization', OrganizationController::class);
-    Route::apiResource('divisions', DivisionController::class);
-    Route::apiResource('sub-units', SubUnitController::class);
-    Route::apiResource('placement-categories', PlacementCategoryController::class);
-    Route::apiResource('placement-objects', PlacementObjectController::class);
-    Route::apiResource('positions', PositionController::class);
+    Route::get('/organization', OrganizationController::class)->middleware('can:master.lihat');
+    $masterResource('divisions', DivisionController::class);
+    $masterResource('sub-units', SubUnitController::class);
+    $masterResource('placement-categories', PlacementCategoryController::class);
+    $masterResource('placement-objects', PlacementObjectController::class);
+    $masterResource('positions', PositionController::class);
 
     // --- Kepegawaian ---------------------------------------------------------
     // /export didaftarkan SEBELUM apiResource supaya "export" tidak dianggap id karyawan.
-    Route::get('/employees/export', EmployeeExportController::class);
-    Route::apiResource('employees', EmployeeController::class);
-    Route::get('/employees/{employee}/files', EmployeeFileController::class);
-    Route::get('/employees/{employee}/status-history', EmployeeStatusHistoryController::class);
+    // Tambah & hapus karyawan menyangkut data penting (status kepegawaian, NIK), jadi butuh karyawan.ubah-data-penting.
+    Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
+        Route::get('/employees/export', EmployeeExportController::class);
+        Route::get('/employees/{employee}/files', EmployeeFileController::class);
+        Route::get('/employees/{employee}/status-history', EmployeeStatusHistoryController::class);
+    });
+    Route::apiResource('employees', EmployeeController::class)
+        ->middleware('sub-unit')
+        ->middlewareFor(['index', 'show'], 'can:karyawan.lihat')
+        ->middlewareFor('update', 'can:karyawan.ubah-data-diri')
+        ->middlewareFor(['store', 'destroy'], 'can:karyawan.ubah-data-penting');
 
     // --- Penambahan Karyawan -------------------------------------------------------
-    Route::apiResource('employee-activations', EmployeeActivationController::class);
-    Route::post('/employee-activations/{employee_activation}/documents', [EmployeeActivationController::class, 'saveDocument']);
-    Route::post('/employee-activations/{employee_activation}/cancel', [EmployeeActivationController::class, 'cancel']);
-    Route::get('/employee-activations/{employee_activation}/files', [EmployeeActivationController::class, 'file']);
+    Route::middleware('can:penambahan.kelola')->group(function () {
+        Route::apiResource('employee-activations', EmployeeActivationController::class);
+        Route::post('/employee-activations/{employee_activation}/documents', [EmployeeActivationController::class, 'saveDocument']);
+        Route::post('/employee-activations/{employee_activation}/cancel', [EmployeeActivationController::class, 'cancel']);
+        Route::get('/employee-activations/{employee_activation}/files', [EmployeeActivationController::class, 'file']);
+    });
 
     // --- Penonaktifan Karyawan -----------------------------------------------------
     // /preview didaftarkan SEBELUM apiResource supaya "preview" tidak dianggap id usulan.
-    Route::post('/employee-terminations/preview', [EmployeeTerminationController::class, 'preview']);
-    Route::apiResource('employee-terminations', EmployeeTerminationController::class);
-    Route::post('/employee-terminations/{employee_termination}/documents', [EmployeeTerminationController::class, 'saveDocument']);
-    Route::post('/employee-terminations/{employee_termination}/cancel', [EmployeeTerminationController::class, 'cancel']);
-    Route::get('/employee-terminations/{employee_termination}/files', [EmployeeTerminationController::class, 'file']);
+    Route::middleware('can:penonaktifan.kelola')->group(function () {
+        Route::post('/employee-terminations/preview', [EmployeeTerminationController::class, 'preview']);
+        Route::apiResource('employee-terminations', EmployeeTerminationController::class);
+        Route::post('/employee-terminations/{employee_termination}/documents', [EmployeeTerminationController::class, 'saveDocument']);
+        Route::post('/employee-terminations/{employee_termination}/cancel', [EmployeeTerminationController::class, 'cancel']);
+        Route::get('/employee-terminations/{employee_termination}/files', [EmployeeTerminationController::class, 'file']);
+    });
 
     // --- Shift & Jadwal ------------------------------------------------------------
-    Route::apiResource('shifts', ShiftController::class);
-    Route::apiResource('holidays', HolidayController::class);
-    Route::apiResource('work-patterns', WorkPatternController::class);
-    Route::apiResource('work-groups', WorkGroupController::class);
-    Route::get('/work-groups/{work_group}/members', [WorkGroupController::class, 'members']);
-    Route::put('/work-groups/{work_group}/members/{member}', [WorkGroupController::class, 'endMember'])->scopeBindings();
-    Route::get('/work-groups/{work_group}/projection', [WorkGroupController::class, 'projection']);
+    // Shift, hari libur, dan pola kerja adalah data master.
+    $masterResource('shifts', ShiftController::class);
+    $masterResource('holidays', HolidayController::class);
+    $masterResource('work-patterns', WorkPatternController::class);
 
-    Route::apiResource('schedule-periods', SchedulePeriodController::class)->except('update');
-    Route::post('/schedule-periods/{schedule_period}/publish', [SchedulePeriodController::class, 'publish']);
-    Route::post('/schedule-periods/{schedule_period}/lock', [SchedulePeriodController::class, 'lock']);
-    Route::post('/schedule-periods/{schedule_period}/regenerate/preview', [SchedulePeriodController::class, 'regeneratePreview']);
-    Route::post('/schedule-periods/{schedule_period}/regenerate', [SchedulePeriodController::class, 'regenerate']);
-    Route::put('/schedules/{schedule}', [ScheduleController::class, 'update']);
-    Route::get('/schedules/{schedule}/changes', [ScheduleController::class, 'changes']);
+    Route::middleware(['can:regu.kelola', 'sub-unit'])->group(function () {
+        Route::apiResource('work-groups', WorkGroupController::class);
+        Route::get('/work-groups/{work_group}/members', [WorkGroupController::class, 'members']);
+        Route::put('/work-groups/{work_group}/members/{member}', [WorkGroupController::class, 'endMember'])->scopeBindings();
+        Route::get('/work-groups/{work_group}/projection', [WorkGroupController::class, 'projection']);
+    });
+
+    Route::middleware(['can:jadwal.kelola', 'sub-unit'])->group(function () {
+        Route::apiResource('schedule-periods', SchedulePeriodController::class)->except('update');
+        Route::post('/schedule-periods/{schedule_period}/publish', [SchedulePeriodController::class, 'publish']);
+        Route::post('/schedule-periods/{schedule_period}/lock', [SchedulePeriodController::class, 'lock']);
+        Route::post('/schedule-periods/{schedule_period}/regenerate/preview', [SchedulePeriodController::class, 'regeneratePreview']);
+        Route::post('/schedule-periods/{schedule_period}/regenerate', [SchedulePeriodController::class, 'regenerate']);
+        Route::put('/schedules/{schedule}', [ScheduleController::class, 'update']);
+        Route::get('/schedules/{schedule}/changes', [ScheduleController::class, 'changes']);
+    });
 
     // --- Jabatan Karyawan (penugasan; hanya dibaca + ubah atasan) -------------
-    Route::get('/position-assignments', [PositionAssignmentController::class, 'index']);
-    Route::post('/position-assignments/supervisors', [SupervisorController::class, 'update']);
-    Route::get('/position-assignments/{positionAssignment}', [PositionAssignmentController::class, 'show']);
-    Route::get('/position-assignments/{positionAssignment}/decree-file', [PositionAssignmentController::class, 'decreeFile']);
-    Route::get('/position-assignments/{positionAssignment}/supervisor-history', [SupervisorController::class, 'history']);
+    // Membaca penugasan cukup karyawan.lihat; mengubah atasan butuh jabatan-karyawan.kelola.
+    Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
+        Route::get('/position-assignments', [PositionAssignmentController::class, 'index']);
+        Route::get('/position-assignments/{positionAssignment}', [PositionAssignmentController::class, 'show']);
+        Route::get('/position-assignments/{positionAssignment}/decree-file', [PositionAssignmentController::class, 'decreeFile']);
+        Route::get('/position-assignments/{positionAssignment}/supervisor-history', [SupervisorController::class, 'history']);
+    });
+    Route::post('/position-assignments/supervisors', [SupervisorController::class, 'update'])->middleware('can:jabatan-karyawan.kelola');
 
     // --- Mutasi & Penempatan -----------------------------------------------------
     // /transfers/preview didaftarkan SEBELUM apiResource supaya "preview" tidak dianggap id usulan.
-    Route::post('/transfers/preview', [TransferController::class, 'preview']);
-    Route::apiResource('transfers', TransferController::class);
-    Route::post('/transfers/{transfer}/activate', [TransferStatusController::class, 'activate']);
-    Route::post('/transfers/{transfer}/cancel', [TransferStatusController::class, 'cancel']);
-    Route::post('/transfers/{transfer}/basis-document', [TransferDocumentController::class, 'saveBasisDocument']);
-    Route::post('/transfers/{transfer}/items/{item}/excerpt', [TransferDocumentController::class, 'uploadExcerpt'])->scopeBindings();
-    Route::get('/transfers/{transfer}/documents', [TransferDocumentController::class, 'show']);
+    Route::middleware('can:mutasi.kelola')->group(function () {
+        Route::post('/transfers/preview', [TransferController::class, 'preview']);
+        Route::apiResource('transfers', TransferController::class);
+        Route::post('/transfers/{transfer}/activate', [TransferStatusController::class, 'activate']);
+        Route::post('/transfers/{transfer}/cancel', [TransferStatusController::class, 'cancel']);
+        Route::post('/transfers/{transfer}/basis-document', [TransferDocumentController::class, 'saveBasisDocument']);
+        Route::post('/transfers/{transfer}/items/{item}/excerpt', [TransferDocumentController::class, 'uploadExcerpt'])->scopeBindings();
+        Route::get('/transfers/{transfer}/documents', [TransferDocumentController::class, 'show']);
+    });
 
     // --- Data Dasar Upah (Casual & Daily Worker) -----------------------------------
     // Riwayat (rekening, cost center, skema upah) hanya bisa DITAMBAH, tidak diubah/dihapus.
-    Route::apiResource('cost-centers', CostCenterController::class);
-    Route::apiResource('payroll-groups', PayrollGroupController::class);
-    Route::get('/employees/{employee}/bank-accounts', [EmployeeBankAccountController::class, 'index']);
-    Route::post('/employees/{employee}/bank-accounts', [EmployeeBankAccountController::class, 'store']);
-    Route::get('/employees/{employee}/cost-centers', [EmployeeCostCenterController::class, 'index']);
-    Route::post('/employees/{employee}/cost-centers', [EmployeeCostCenterController::class, 'store']);
-    Route::get('/employees/{employee}/wage-schemes', [EmployeeWageSchemeController::class, 'index']);
-    Route::post('/employees/{employee}/wage-schemes', [EmployeeWageSchemeController::class, 'store']);
-    Route::get('/wage-schemes', [WageSchemeController::class, 'index']);
-    Route::post('/wage-schemes/bulk', [WageSchemeController::class, 'bulk']);
-    Route::get('/wage-schemes/template', WageSchemeTemplateController::class);
-    Route::post('/wage-schemes/import/preview', [WageSchemeImportController::class, 'preview']);
-    Route::post('/wage-schemes/import', [WageSchemeImportController::class, 'store']);
-    Route::get('/overtime-settings', [OvertimeSettingController::class, 'show']);
-    Route::put('/overtime-settings', [OvertimeSettingController::class, 'update']);
+    // Membaca riwayat karyawan cukup karyawan.lihat; rekening bank = data penting karyawan.
+    Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
+        Route::get('/employees/{employee}/bank-accounts', [EmployeeBankAccountController::class, 'index']);
+        Route::get('/employees/{employee}/cost-centers', [EmployeeCostCenterController::class, 'index']);
+        Route::get('/employees/{employee}/wage-schemes', [EmployeeWageSchemeController::class, 'index']);
+    });
+    Route::post('/employees/{employee}/bank-accounts', [EmployeeBankAccountController::class, 'store'])->middleware('can:karyawan.ubah-data-penting');
+
+    Route::middleware('can:upah.kelola')->group(function () {
+        Route::apiResource('cost-centers', CostCenterController::class);
+        Route::apiResource('payroll-groups', PayrollGroupController::class);
+        Route::post('/employees/{employee}/cost-centers', [EmployeeCostCenterController::class, 'store']);
+        Route::post('/employees/{employee}/wage-schemes', [EmployeeWageSchemeController::class, 'store']);
+        Route::get('/wage-schemes', [WageSchemeController::class, 'index']);
+        Route::post('/wage-schemes/bulk', [WageSchemeController::class, 'bulk']);
+        Route::get('/wage-schemes/template', WageSchemeTemplateController::class);
+        Route::post('/wage-schemes/import/preview', [WageSchemeImportController::class, 'preview']);
+        Route::post('/wage-schemes/import', [WageSchemeImportController::class, 'store']);
+    });
+
+    // Pengaturan lembur = data master.
+    Route::get('/overtime-settings', [OvertimeSettingController::class, 'show'])->middleware('can:master.lihat');
+    Route::put('/overtime-settings', [OvertimeSettingController::class, 'update'])->middleware('can:master.kelola');
 
     // --- Unggah Absensi (Casual & Daily Worker) ----------------------------------------
     // /template & /preview didaftarkan SEBELUM POST /attendance-imports supaya alamatnya jelas.
-    Route::get('/attendance-imports', [AttendanceImportController::class, 'index']);
-    Route::get('/attendance-imports/template', [AttendanceImportController::class, 'template']);
-    Route::post('/attendance-imports/preview', [AttendanceImportController::class, 'preview']);
-    Route::post('/attendance-imports', [AttendanceImportController::class, 'store']);
-    Route::get('/attendance-summaries', AttendanceSummaryController::class);
-    Route::get('/overtime-entries', [OvertimeEntryController::class, 'index']);
-    Route::post('/overtime-entries', [OvertimeEntryController::class, 'store']);
-    Route::put('/overtime-entries/{overtimeEntry}', [OvertimeEntryController::class, 'update']);
-    Route::delete('/overtime-entries/{overtimeEntry}', [OvertimeEntryController::class, 'destroy']);
+    Route::middleware('can:absensi.kelola')->group(function () {
+        Route::get('/attendance-imports', [AttendanceImportController::class, 'index']);
+        Route::get('/attendance-imports/template', [AttendanceImportController::class, 'template']);
+        Route::post('/attendance-imports/preview', [AttendanceImportController::class, 'preview']);
+        Route::post('/attendance-imports', [AttendanceImportController::class, 'store']);
+        Route::get('/attendance-summaries', AttendanceSummaryController::class);
+        Route::get('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'show']);
+        Route::put('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'update']);
+    });
 
-    // --- Lembur DW otomatis (Tahap 3) ----------------------------------------------------
-    Route::get('/overtime-dw/targets', [OvertimeDwController::class, 'targets']);
-    Route::post('/overtime-dw/recommendations/preview', [OvertimeDwController::class, 'preview']);
-    Route::post('/overtime-dw/recommendations', [OvertimeDwController::class, 'store']);
-    Route::get('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'show']);
-    Route::put('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'update']);
+    // --- Lembur (manual & DW otomatis) ---------------------------------------------------
+    Route::middleware('can:lembur.kelola')->group(function () {
+        Route::get('/overtime-entries', [OvertimeEntryController::class, 'index']);
+        Route::post('/overtime-entries', [OvertimeEntryController::class, 'store']);
+        Route::put('/overtime-entries/{overtimeEntry}', [OvertimeEntryController::class, 'update']);
+        Route::delete('/overtime-entries/{overtimeEntry}', [OvertimeEntryController::class, 'destroy']);
+        Route::get('/overtime-dw/targets', [OvertimeDwController::class, 'targets']);
+        Route::post('/overtime-dw/recommendations/preview', [OvertimeDwController::class, 'preview']);
+        Route::post('/overtime-dw/recommendations', [OvertimeDwController::class, 'store']);
+    });
 
-    // --- Penanda tangan Daftar Upah & SPKL (Tahap 4) -------------------------------------
-    Route::get('/signature-settings/general', [SignatureSettingController::class, 'general']);
-    Route::put('/signature-settings/general', [SignatureSettingController::class, 'updateGeneral']);
-    Route::get('/signature-settings/payroll-groups', [SignatureSettingController::class, 'payrollGroups']);
-    Route::get('/signature-settings/payroll-groups/{payroll_group}', [SignatureSettingController::class, 'payrollGroup']);
-    Route::put('/signature-settings/payroll-groups/{payroll_group}', [SignatureSettingController::class, 'updatePayrollGroup']);
-    Route::get('/signature-settings/divisions', [SignatureSettingController::class, 'divisions']);
-    Route::get('/signature-settings/divisions/{division}', [SignatureSettingController::class, 'division']);
-    Route::put('/signature-settings/divisions/{division}', [SignatureSettingController::class, 'updateDivision']);
+    // --- Penanda tangan Daftar Upah & SPKL (master) --------------------------------------
+    Route::middleware('can:master.lihat')->group(function () {
+        Route::get('/signature-settings/general', [SignatureSettingController::class, 'general']);
+        Route::get('/signature-settings/payroll-groups', [SignatureSettingController::class, 'payrollGroups']);
+        Route::get('/signature-settings/payroll-groups/{payroll_group}', [SignatureSettingController::class, 'payrollGroup']);
+        Route::get('/signature-settings/divisions', [SignatureSettingController::class, 'divisions']);
+        Route::get('/signature-settings/divisions/{division}', [SignatureSettingController::class, 'division']);
+    });
+    Route::middleware('can:master.kelola')->group(function () {
+        Route::put('/signature-settings/general', [SignatureSettingController::class, 'updateGeneral']);
+        Route::put('/signature-settings/payroll-groups/{payroll_group}', [SignatureSettingController::class, 'updatePayrollGroup']);
+        Route::put('/signature-settings/divisions/{division}', [SignatureSettingController::class, 'updateDivision']);
+    });
 
     // --- Daftar Upah, potongan, kunci periode & ekspor (Tahap 4) ------------------------------
-    Route::get('/payroll', [PayrollController::class, 'index']);
-    Route::post('/payroll/lock', [PayrollController::class, 'lock']);
-    Route::post('/payroll/unlock', [PayrollController::class, 'unlock']);
-    Route::put('/payroll/deductions', [PayrollDeductionController::class, 'update']);
-    Route::post('/payroll/deductions/copy-previous', [PayrollDeductionController::class, 'copyPrevious']);
-    // Satu endpoint ekspor: Daftar Upah, Payroll, SPKL (lihat PayrollExportRequest).
-    Route::get('/payroll/export', PayrollExportController::class);
+    Route::middleware('can:upah.kelola')->group(function () {
+        Route::get('/payroll', [PayrollController::class, 'index']);
+        Route::put('/payroll/deductions', [PayrollDeductionController::class, 'update']);
+        Route::post('/payroll/deductions/copy-previous', [PayrollDeductionController::class, 'copyPrevious']);
+        // Satu endpoint ekspor: Daftar Upah, Payroll, SPKL (lihat PayrollExportRequest).
+        Route::get('/payroll/export', PayrollExportController::class);
+    });
+    Route::middleware('can:periode.kunci')->group(function () {
+        Route::post('/payroll/lock', [PayrollController::class, 'lock']);
+        Route::post('/payroll/unlock', [PayrollController::class, 'unlock']);
+    });
+
+    // --- Akun login (menu Akun) ----------------------------------------------------------
+    Route::middleware('can:akun.kelola')->group(function () {
+        Route::apiResource('users', UserController::class);
+        Route::post('/users/{user}/activate', [UserController::class, 'activate']);
+        Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate']);
+    });
+
+    // --- Log audit -----------------------------------------------------------------------
+    Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('can:audit.lihat');
 
 });

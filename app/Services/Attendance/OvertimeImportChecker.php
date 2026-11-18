@@ -10,6 +10,8 @@ use App\Models\AttendanceDay;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
 use App\Support\ExcelValue;
+use App\Support\SubUnitAccess;
+use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -34,7 +36,7 @@ use Illuminate\Support\Collection;
  */
 class OvertimeImportChecker
 {
-    public function __construct(private AttendanceEmployees $attendanceEmployees) {}
+    public function __construct(private AttendanceEmployees $attendanceEmployees, private SubUnitAccess $access) {}
 
     /**
      * @param  list<array{row: int, registration_number: ?string, date: mixed, start_time: mixed, end_time: mixed, description: ?string}>  $fileRows
@@ -46,7 +48,8 @@ class OvertimeImportChecker
         $employees = $this->attendanceEmployees->forPeriod($period, $category);
         $byRegistration = Employee::query()->whereNotNull('registration_number')->get(['id', 'registration_number', 'name', 'employment_status'])->keyBy('registration_number');
         $codes = $this->storedCodes($period);
-        [$kept, $replaced] = $this->storedEntries($period, $overtimeType, $category);
+        [$kept, $replaced] = $this->storedEntries($period, $overtimeType, $category, $this->attendanceEmployees->accessChecker($period));
+        $outsideSubUnit = OutsideSubUnit::checker($this->access, $period);
 
         // 1. Periksa isi setiap baris.
         $rows = [];
@@ -54,9 +57,9 @@ class OvertimeImportChecker
         foreach ($fileRows as $index => $fileRow) {
             $result = [
                 'row' => $fileRow['row'], 'employee_id' => null, 'registration_number' => $fileRow['registration_number'], 'name' => null,
-                'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [],
+                'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [], 'outside_sub_unit' => false,
             ];
-            $entry = $this->parseRow($result, $fileRow, $period, $overtimeType, $category, $employees, $byRegistration);
+            $entry = $this->parseRow($result, $fileRow, $period, $overtimeType, $category, $employees, $byRegistration, $outsideSubUnit);
             if ($entry !== null) {
                 $parsed[$index] = $entry;
             }
@@ -152,8 +155,9 @@ class OvertimeImportChecker
      *
      * @param  Collection<string, PeriodEmployee>  $employees
      * @param  Collection<string, Employee>  $byRegistration
+     * @param  Closure(string): bool  $outsideSubUnit  lihat OutsideSubUnit::checker()
      */
-    private function parseRow(array &$result, array $fileRow, AttendancePeriod $period, OvertimeType $overtimeType, EmployeeCategory $category, Collection $employees, Collection $byRegistration): ?array
+    private function parseRow(array &$result, array $fileRow, AttendancePeriod $period, OvertimeType $overtimeType, EmployeeCategory $category, Collection $employees, Collection $byRegistration, Closure $outsideSubUnit): ?array
     {
         $employee = null;
         $registration = $fileRow['registration_number'];
@@ -171,6 +175,8 @@ class OvertimeImportChecker
                 $this->add($result, 'errors', 'No. Registrasi', EmployeeCategory::DW_ONLY_CASUAL_MESSAGE);
             } elseif ($foundCategory !== $category) {
                 $this->add($result, 'errors', 'No. Registrasi', $foundCategory->wrongTabMessage());
+            } elseif ($outsideSubUnit($found->id)) {
+                OutsideSubUnit::reject($result);
             } elseif (! $employees->has($found->id)) {
                 $this->add($result, 'errors', 'No. Registrasi', 'Karyawan tidak aktif dalam periode '.$period->label());
             } else {
@@ -187,6 +193,9 @@ class OvertimeImportChecker
             $this->add($result, 'errors', 'Tanggal', 'Tanggal di luar periode '.$period->label());
         } elseif ($employee !== null && ! $employee->isActiveOn($date->toDateString())) {
             $this->add($result, 'errors', 'Tanggal', 'Karyawan tidak aktif pada tanggal ini');
+        } elseif ($employee !== null && ! $employee->canAccessOn($date->toDateString())) {
+            // Admin Sub Unit: pada tanggal ini karyawan bertugas di sub unit lain.
+            OutsideSubUnit::reject($result);
         }
 
         $times = [];
@@ -240,9 +249,12 @@ class OvertimeImportChecker
      *   replaced  = jumlah lembur jenis ini milik karyawan kategori itu dari sumber yang diganti (replacedSources)
      *               di dalam periode
      *
+     * Admin Sub Unit: hanya lembur yang boleh diakses ($canAccess) yang diganti; sisanya tetap ada.
+     *
+     * @param  Closure(string, string): bool  $canAccess  lihat AttendanceEmployees::accessChecker()
      * @return array{0: array<string, list<array>>, 1: int}
      */
-    private function storedEntries(AttendancePeriod $period, OvertimeType $type, EmployeeCategory $category): array
+    private function storedEntries(AttendancePeriod $period, OvertimeType $type, EmployeeCategory $category, Closure $canAccess): array
     {
         [$from, $to] = OvertimeRules::weekBounds($period);
         $replacedSources = self::replacedSources($type);
@@ -254,11 +266,12 @@ class OvertimeImportChecker
             ->where('date', '>=', $from)
             ->where('date', '<', Carbon::parse($to)->addDay()->toDateString())
             ->get(['employee_id', 'date', 'start_time', 'end_time', 'overtime_type', 'source'])
-            ->each(function (OvertimeEntry $entry) use (&$kept, &$replaced, $period, $type, $replacedSources, $categoryIds) {
+            ->each(function (OvertimeEntry $entry) use (&$kept, &$replaced, $period, $type, $replacedSources, $categoryIds, $canAccess) {
                 $isReplaced = $entry->overtime_type === $type
                     && in_array($entry->source, $replacedSources, true)
                     && $categoryIds->has($entry->employee_id)
-                    && $period->contains($entry->date);
+                    && $period->contains($entry->date)
+                    && $canAccess($entry->employee_id, $entry->date->toDateString());
                 if ($isReplaced) {
                     $replaced++;
 

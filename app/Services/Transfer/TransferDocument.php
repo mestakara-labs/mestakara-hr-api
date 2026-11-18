@@ -28,7 +28,7 @@ class TransferDocument
     public function make(Transfer $transfer, ?string $itemId, string $format): ?array
     {
         $transfer->loadMissing([
-            'items.employee', 'items.position', 'items.subUnit', 'items.placementObjects', 'items.fromAssignment.position',
+            'items.employee', 'items.position', 'items.subUnit', 'items.placementObject', 'items.fromAssignment.position',
             'signerAssignment.employee', 'signerAssignment.position',
         ]);
 
@@ -115,10 +115,10 @@ class TransferDocument
         return "{$from} -> ".($item->position?->title ?? '-')." ({$item->assignment_status}), ".$this->placeText($item);
     }
 
-    /** "Agrowisata Rancabali - Bungalow, Pondokan", atau sub unit saja kalau tanpa objek. */
+    /** "Agrowisata Rancabali - Bungalow", atau sub unit saja kalau tanpa objek. */
     private function placeText(TransferItem $item): string
     {
-        return collect([$item->subUnit?->name, $item->placementObjects->pluck('name')->join(', ')])->filter()->join(' - ');
+        return collect([$item->subUnit?->name, $item->placementObject?->name])->filter()->join(' - ');
     }
 
     /** Dokumen dasar yang dikutip, mis. "Memo No. 007 tanggal 1 Oktober 2026". null = tanpa dokumen dasar. */

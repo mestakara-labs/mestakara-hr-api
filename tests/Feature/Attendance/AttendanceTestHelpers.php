@@ -45,7 +45,7 @@ trait AttendanceTestHelpers
 
     protected function storeCode(Employee $employee, string $date, string $code, AttendanceSource $source = AttendanceSource::ImportExcel): void
     {
-        app(AttendanceDayService::class)->write($employee->id, $date, ['status_code' => $code], $source, $source === AttendanceSource::Manual ? 'Koreksi' : null);
+        app(AttendanceDayService::class)->write($employee->id, $date, ['status_code' => $code], $source);
     }
 
     protected function storeOvertime(Employee $employee, string $date, string $start, string $end, string $type = 'reguler', string $source = 'import_excel'): OvertimeEntry

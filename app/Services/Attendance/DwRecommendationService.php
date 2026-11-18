@@ -4,14 +4,16 @@ namespace App\Services\Attendance;
 
 use App\Enums\AttendanceCode;
 use App\Enums\AttendanceImportType;
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Enums\EmployeeCategory;
 use App\Enums\ImportBatchStatus;
-use App\Enums\OvertimeChangeAction;
 use App\Enums\OvertimeSource;
 use App\Enums\OvertimeType;
 use App\Models\AttendanceImportBatch;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
+use App\Services\Audit\AuditLogger;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -22,7 +24,7 @@ use Illuminate\Validation\ValidationException;
  *   preview()  hitung rekomendasi per karyawan, TIDAK menyimpan (DwRecommender, acak setiap kali)
  *   store()    validasi ulang hasil (tanggal kandidat, tumpang tindih, batas harian & mingguan), lalu dalam satu
  *              transaksi per karyawan: hapus Lembur DW bersumber import_excel & rekomendasi_sistem miliknya di
- *              periode itu, simpan yang baru (sumber rekomendasi_sistem), catat jejak. Batch Excel Lembur DW aktif
+ *              periode itu, simpan yang baru (sumber rekomendasi_sistem). Batch Excel Lembur DW aktif
  *              yang semua barisnya sudah terhapus menjadi "diganti".
  *
  * Lembur DW manual & mobile tidak pernah dihapus: upahnya dihitung sebagai titik awal, tanggalnya tidak dipakai.
@@ -35,8 +37,6 @@ class DwRecommendationService
     public const SKIP_NO_DW_DAYS = 'Tidak ada hari DW di daftar hadir';
 
     public const SKIP_NOT_COUNTED = 'Bukan karyawan Casual yang aktif dalam periode ini';
-
-    public const REPLACED_REASON = 'Diganti rekomendasi sistem';
 
     public function __construct(
         private AttendanceEmployees $attendanceEmployees,
@@ -96,13 +96,12 @@ class DwRecommendationService
                     ->whereKey(array_column($data->replaceableDwEntries($employee['employee_id']), 'id'))
                     ->get();
                 foreach ($replaceable as $entry) {
-                    OvertimeTrail::record($entry, OvertimeChangeAction::Deleted, OvertimeSource::SystemRecommendation, self::REPLACED_REASON, OvertimeTrail::values($entry), []);
                     $entry->delete();
                     $deleted++;
                 }
 
                 foreach ($employee['entries'] as $item) {
-                    $entry = OvertimeEntry::create([
+                    OvertimeEntry::create([
                         'employee_id' => $employee['employee_id'],
                         'date' => $item['date'],
                         'start_time' => $item['start_time'],
@@ -112,13 +111,18 @@ class DwRecommendationService
                         'description' => $description,
                         'source' => OvertimeSource::SystemRecommendation,
                         'created_by' => auth()->id(),
+                        'updated_by' => auth()->id(),
                     ]);
-                    OvertimeTrail::record($entry, OvertimeChangeAction::Recommendation, OvertimeSource::SystemRecommendation, null, [], OvertimeTrail::values($entry));
                     $created++;
                 }
             }
 
             $this->retireEmptyExcelBatches($data->period);
+            AuditLogger::record(AuditAction::Uploaded, AuditEntity::DwRecommendation, $data->period->period, 'Simpan Rekomendasi Lembur DW '.$data->period->label(), [
+                AuditLogger::change('karyawan', null, count($employees)),
+                AuditLogger::change('dibuat', null, $created),
+                AuditLogger::change('dihapus', null, $deleted),
+            ]);
 
             return ['saved_employees' => count($employees), 'created_count' => $created, 'deleted_count' => $deleted];
         });
@@ -225,6 +229,13 @@ class DwRecommendationService
 
                 continue;
             }
+            // Admin Sub Unit: Lembur DW dihitung per bulan, jadi karyawan yang pindah sub unit di tengah periode
+            // (sebagian tanggalnya milik sub unit lain) hanya bisa diatur Admin SDM.
+            if (array_filter($item->activeDates(), fn (string $date) => ! $item->canAccessOn($date)) !== []) {
+                $errors["employees.{$i}"][] = "{$name}: karyawan ini bertugas di sub unit lain pada sebagian periode; Lembur DW-nya diatur Admin SDM";
+
+                continue;
+            }
             if (isset($seen[$id])) {
                 $errors["employees.{$i}"][] = "{$name}: karyawan ini dikirim lebih dari sekali";
 
@@ -285,9 +296,7 @@ class DwRecommendationService
 
     private function ensureNotLocked(AttendancePeriod $period): void
     {
-        if ($period->isLocked()) {
-            throw ValidationException::withMessages(['period' => "Periode upah {$period->label()} sudah dikunci. Lembur bulan itu tidak bisa diubah."]);
-        }
+        $period->ensureNotLocked();
     }
 
     private static function addMinutes(string $time, int $minutes): string

@@ -39,7 +39,7 @@ class DwTargets
                 ...$item->summary(),
                 'position' => $item->positionTitle(),
                 'sub_unit' => $item->subUnit(),
-                'placement_objects' => $item->placementObjects(),
+                'placement_object' => $item->placementObject(),
                 'payroll_group' => $item->payrollIdentity()['payroll_group'],
                 'cost_center' => $item->payrollIdentity()['cost_center'],
                 'wage_type' => $scheme?->wage_type->value,

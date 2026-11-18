@@ -55,7 +55,7 @@ class AttendanceListLayout
         'employment_status' => ['F', 'Status', 20],
         'sub_unit' => ['G', 'Sub Unit', 20],
         'afdeling_code' => ['H', 'Kode Afd', 9],
-        'placement_objects' => ['I', 'Objek Penempatan', 22],
+        'placement_object' => ['I', 'Objek Penempatan', 22],
         'payroll_group' => ['J', 'Kelompok Upah', 18],
         'cost_center_code' => ['K', 'Cost Center', 13],
         'cost_center_name' => ['L', 'Uraian Cost Center', 22],

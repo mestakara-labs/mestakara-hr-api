@@ -208,7 +208,7 @@ class OvertimeTemplateWorkbook
                 $item->employee->employment_status,
                 $item->subUnit()['name'] ?? null,
                 $item->subUnit()['afdeling_code'] ?? null,
-                $item->placementObjectNames(),
+                $item->placementObjectName(),
                 $item->payrollGroupName(),
                 $item->costCenter?->costCenter->code,
                 $item->costCenter?->costCenter->name,

@@ -6,12 +6,12 @@ use App\Enums\AttendanceImportType;
 use App\Enums\EmployeeCategory;
 use App\Enums\ImportBatchStatus;
 use App\Enums\OvertimeType;
+use App\Http\Resources\Auth\UserResource;
 use App\Models\AttendanceDay;
-use App\Models\AttendanceDayChange;
-use App\Models\AttendanceDayChangeItem;
 use App\Models\AttendanceImportConflict;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
+use App\Support\SubUnitAccess;
 use Illuminate\Support\Carbon;
 
 /**
@@ -19,13 +19,18 @@ use Illuminate\Support\Carbon;
  *
  *   summaries()      tab Daftar Hadir: per karyawan kategori itu jumlah kode, hari kosong, lembur, konflik, peringatan
  *   overtimeList()   tab Lembur Reguler / Lembur DW: semua lembur jenis itu milik karyawan kategori itu + peringatannya
- *   employeeDetail() detail satu karyawan: setiap tanggal periode, lembur, dan jejak perubahan
+ *   employeeDetail() detail satu karyawan: setiap tanggal periode & lembur (data terakhir, tanpa riwayat perubahan)
+ *
+ * Admin Sub Unit: hanya karyawan & TANGGAL ketika karyawan bertugas di sub unitnya (PeriodEmployee::canAccessOn);
+ * jumlah kode, hari kosong, dan lembur dihitung dari tanggal itu saja. Tanggal milik sub unit lain di detail
+ * dikosongkan (is_accessible = false).
  */
 class AttendanceOverview
 {
     public function __construct(
         private AttendanceEmployees $attendanceEmployees,
         private AttendanceSummaryService $summaryService,
+        private SubUnitAccess $access,
     ) {}
 
     /** @return list<array> */
@@ -44,8 +49,9 @@ class AttendanceOverview
             ->pluck('total', 'employee_id');
 
         return $employees->map(function (PeriodEmployee $item, string $id) use ($summary, $codedDates, $conflicts) {
-            $codes = $summary[$id]['codes'];
-            $blankDays = count(array_filter($item->activeDates(), fn (string $date) => ! isset($codedDates[$id][$date])));
+            $employeeSummary = $this->onlyAccessibleDates($summary[$id], $item, $codedDates[$id] ?? []);
+            $codes = $employeeSummary['codes'];
+            $blankDays = count(array_filter($item->activeDates(), fn (string $date) => $item->canAccessOn($date) && ! isset($codedDates[$id][$date])));
             $conflictCount = (int) ($conflicts[$id] ?? 0);
 
             $warnings = [];
@@ -62,12 +68,12 @@ class AttendanceOverview
             return [
                 ...$item->summary(),
                 'sub_unit' => $item->subUnit(),
-                'placement_objects' => $item->placementObjects(),
+                'placement_object' => $item->placementObject(),
                 ...$item->payrollIdentity(),
                 'codes' => $codes,
                 'blank_days' => $blankDays,
-                'regular_overtime' => $this->overtimeTotals($summary[$id]['regular_overtime']),
-                'dw_overtime' => $this->overtimeTotals($summary[$id]['dw_overtime']),
+                'regular_overtime' => $this->overtimeTotals($employeeSummary['regular_overtime']),
+                'dw_overtime' => $this->overtimeTotals($employeeSummary['dw_overtime']),
                 'conflict_count' => $conflictCount,
                 'warnings' => $warnings,
             ];
@@ -82,7 +88,7 @@ class AttendanceOverview
         $codes = $this->codesByEmployee($period);
         [$from, $to] = OvertimeRules::weekBounds($period);
         $all = OvertimeEntry::query()
-            ->with('employee:id,registration_number,name,employment_status')
+            ->with(['employee:id,registration_number,name,employment_status', 'updater.subUnit'])
             ->where('date', '>=', $from)
             ->where('date', '<', Carbon::parse($to)->addDay()->toDateString())
             ->get();
@@ -96,7 +102,9 @@ class AttendanceOverview
 
         return $all
             ->filter(fn (OvertimeEntry $entry) => $entry->overtime_type === $type && $period->contains($entry->date)
-                && $entry->employee->employment_status === $status)
+                && $entry->employee->employment_status === $status
+                // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
+                && (! $this->access->isLimited() || ($employees->get($entry->employee_id)?->canAccessOn($entry->date->toDateString()) ?? false)))
             ->sortBy(fn (OvertimeEntry $entry) => [$entry->date->toDateString(), $entry->employee->name, $entry->start_time])
             ->map(function (OvertimeEntry $entry) use ($employees, $codes, $perEmployee, $rules) {
                 $date = $entry->date->toDateString();
@@ -116,6 +124,8 @@ class AttendanceOverview
                     'crosses_midnight' => OvertimeRules::crossesMidnight($entry->start_time, $entry->end_time),
                     'description' => $entry->description,
                     'source' => $entry->source->value,
+                    'updated_by' => UserResource::updater($entry->updater),
+                    'updated_at' => $entry->updated_at?->toIso8601String(),
                     'employee' => [
                         'id' => $entry->employee->id,
                         'registration_number' => $entry->employee->registration_number,
@@ -123,7 +133,7 @@ class AttendanceOverview
                         'employment_status' => $entry->employee->employment_status,
                     ],
                     'sub_unit' => $item?->subUnit(),
-                    'placement_objects' => $item?->placementObjects() ?? [],
+                    'placement_object' => $item?->placementObject(),
                     ...($item?->payrollIdentity() ?? ['position' => null, 'payroll_group' => null, 'cost_center' => null]),
                     'warnings' => $warnings,
                 ];
@@ -136,7 +146,7 @@ class AttendanceOverview
     {
         $item = $this->attendanceEmployees->one($employee, $period);
         $days = AttendanceDay::query()
-            ->with('updater:id,name')
+            ->with('updater.subUnit')
             ->where('employee_id', $employee->id)
             ->where('date', '>=', $period->start()->toDateString())
             ->where('date', '<', $period->end()->addDay()->toDateString())
@@ -144,6 +154,7 @@ class AttendanceOverview
             ->keyBy(fn (AttendanceDay $day) => $day->date->toDateString());
 
         $overtime = OvertimeEntry::query()
+            ->with('updater.subUnit')
             ->where('employee_id', $employee->id)
             ->where('date', '>=', $period->start()->toDateString())
             ->where('date', '<', $period->end()->addDay()->toDateString())
@@ -151,31 +162,25 @@ class AttendanceOverview
             ->orderBy('start_time')
             ->get();
 
-        $changes = AttendanceDayChange::query()
-            ->with(['items', 'changer:id,name'])
-            ->where('employee_id', $employee->id)
-            ->where('date', '>=', $period->start()->toDateString())
-            ->where('date', '<', $period->end()->addDay()->toDateString())
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->get();
-
         return [
             ...$item->summary(),
             'days' => array_map(function (string $date) use ($days, $item) {
-                $day = $days->get($date);
+                // Tanggal milik sub unit lain (Admin Sub Unit) dikosongkan.
+                $isAccessible = $item->canAccessOn($date);
+                $day = $isAccessible ? $days->get($date) : null;
 
                 return [
                     'date' => $date,
                     'status_code' => $day?->status_code->value,
                     'source' => $day?->source->value,
                     'is_active' => $item->isActiveOn($date),
+                    'is_accessible' => $isAccessible,
                     'notes' => $day?->notes,
-                    'updated_by' => $day?->updater?->name,
+                    'updated_by' => UserResource::updater($day?->updater),
                     'updated_at' => $day?->updated_at?->toIso8601String(),
                 ];
             }, $period->dates()),
-            'overtime' => $overtime->map(fn (OvertimeEntry $entry) => [
+            'overtime' => $overtime->filter(fn (OvertimeEntry $entry) => $item->canAccessOn($entry->date->toDateString()))->values()->map(fn (OvertimeEntry $entry) => [
                 'id' => $entry->id,
                 'date' => $entry->date->toDateString(),
                 'start_time' => substr($entry->start_time, 0, 5),
@@ -184,21 +189,38 @@ class AttendanceOverview
                 'overtime_type' => $entry->overtime_type->value,
                 'description' => $entry->description,
                 'source' => $entry->source->value,
+                'updated_by' => UserResource::updater($entry->updater),
+                'updated_at' => $entry->updated_at?->toIso8601String(),
             ])->all(),
-            'changes' => $changes->map(fn (AttendanceDayChange $change) => [
-                'id' => $change->id,
-                'date' => $change->date?->toDateString(),
-                'action' => $change->action->value,
-                'source' => $change->source->value,
-                'reason' => $change->reason,
-                'changed_by' => $change->changer?->name,
-                'created_at' => $change->created_at?->toIso8601String(),
-                'items' => $change->items->map(fn (AttendanceDayChangeItem $changeItem) => [
-                    'field' => $changeItem->field,
-                    'old_value' => $changeItem->old_value,
-                    'new_value' => $changeItem->new_value,
-                ])->all(),
-            ])->all(),
+        ];
+    }
+
+    /**
+     * Ringkasan absensi & lembur (AttendanceSummaryService) yang hanya menghitung tanggal yang boleh diakses akun login.
+     * Admin SDM: tidak berubah.
+     *
+     * @param  array{codes: array<string, int>, regular_overtime: list<array>, dw_overtime: list<array>}  $summary
+     * @param  array<string, string>  $codedDates  [tanggal => kode tersimpan]
+     */
+    private function onlyAccessibleDates(array $summary, PeriodEmployee $item, array $codedDates): array
+    {
+        if (! $item->hasLimitedDates()) {
+            return $summary;
+        }
+
+        $codes = array_fill_keys(array_keys($summary['codes']), 0);
+        foreach ($codedDates as $date => $code) {
+            if ($item->canAccessOn($date) && isset($codes[$code])) {
+                $codes[$code]++;
+            }
+        }
+        $accessible = fn (array $entry) => $item->canAccessOn($entry['date']);
+
+        return [
+            ...$summary,
+            'codes' => $codes,
+            'regular_overtime' => array_values(array_filter($summary['regular_overtime'], $accessible)),
+            'dw_overtime' => array_values(array_filter($summary['dw_overtime'], $accessible)),
         ];
     }
 

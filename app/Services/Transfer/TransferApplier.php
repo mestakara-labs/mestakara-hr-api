@@ -35,7 +35,7 @@ class TransferApplier
      */
     public function apply(Transfer $transfer): void
     {
-        $transfer->load(['items.placementObjects', 'items.supervisors']);
+        $transfer->load(['items.supervisors']);
         $effectiveDate = $transfer->effective_date;
 
         // 1. Rencana
@@ -50,6 +50,7 @@ class TransferApplier
                 'employee_id' => $item->employee_id,
                 'position_id' => $item->position_id,
                 'sub_unit_id' => $item->sub_unit_id,
+                'placement_object_id' => $item->placement_object_id,
                 'assignment_status' => $item->assignment_status,
                 'start_date' => $effectiveDate,
                 'end_date' => $item->end_date,
@@ -67,10 +68,9 @@ class TransferApplier
             $item->update(['new_assignment_id' => $assignment->id]);
         }
 
-        // Objek & atasan dipasang SETELAH semua penugasan baru ada (atasan bisa sesama penugasan baru).
+        // Atasan dipasang SETELAH semua penugasan baru ada (atasan bisa sesama penugasan baru).
         foreach ($transfer->items as $item) {
             $assignment = $item->newAssignment;
-            $assignment->placementObjects()->sync($item->placementObjects->pluck('id'));
             $assignment->supervisors()->sync(array_map($toRealId, $plan->resolve($item->supervisors->pluck('id')->all())));
         }
 

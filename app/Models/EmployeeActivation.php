@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\DocumentScope;
 use App\Enums\ProposalStatus;
+use App\Models\Concerns\Auditable;
 use App\Models\Concerns\HasStatusDocument;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -24,7 +25,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class EmployeeActivation extends Model
 {
-    use HasStatusDocument, HasUuids;
+    use Auditable, HasStatusDocument, HasUuids;
 
     protected function casts(): array
     {

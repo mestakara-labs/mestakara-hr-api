@@ -17,6 +17,7 @@ use App\Services\EmployeeStatusService;
 use App\Services\Payroll\PdfRenderer;
 use App\Services\Schedule\SchedulePeriodService;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 
 /*
@@ -56,3 +57,47 @@ Artisan::command('hr:render-pdf {html : File HTML sumber} {output : File PDF has
 
     return 0;
 })->purpose('Render satu file HTML menjadi PDF (proses render paralel ekspor PDF)');
+
+/*
+ * Laporan pindah data "satu karyawan, satu objek penempatan" (migrasi 2026_11_17_000101) dalam bentuk CSV:
+ * baris yang dulu punya beberapa objek, objek yang dipertahankan, dan objek yang dibuang. Untuk diperiksa Admin SDM.
+ *
+ *   php artisan hr:placement-migration-report                       cetak ke layar
+ *   php artisan hr:placement-migration-report --output=laporan.csv  simpan ke file
+ */
+Artisan::command('hr:placement-migration-report {--output= : File CSV tujuan (kosong = cetak ke layar)}', function () {
+    $sourceLabels = [
+        'position_assignments' => 'Jabatan Karyawan',
+        'transfer_items' => 'Usulan Mutasi',
+        'employee_activation_items' => 'Usulan Penambahan',
+    ];
+    $logs = DB::table('placement_migration_logs')
+        ->leftJoin('employees', 'employees.id', '=', 'placement_migration_logs.employee_id')
+        ->leftJoin('position_assignments', function ($join) {
+            $join->on('position_assignments.id', '=', 'placement_migration_logs.row_id')
+                ->where('placement_migration_logs.source_table', 'position_assignments');
+        })
+        ->leftJoin('positions', 'positions.id', '=', 'position_assignments.position_id')
+        ->orderBy('employees.name')
+        ->get([
+            'placement_migration_logs.*', 'employees.registration_number', 'employees.name as employee_name',
+            'positions.title as position_title', 'position_assignments.assignment_status',
+        ]);
+
+    $output = $this->option('output') ?: 'php://output';
+    $file = fopen($output, 'w');
+    fputcsv($file, ['Data', 'No. Registrasi', 'Nama Karyawan', 'Jabatan', 'Status Jabatan', 'Objek Dipertahankan', 'Objek Dibuang', 'ID Baris']);
+    foreach ($logs as $log) {
+        fputcsv($file, [
+            $sourceLabels[$log->source_table] ?? $log->source_table, $log->registration_number, $log->employee_name,
+            $log->position_title, $log->assignment_status, $log->kept_object_name, $log->dropped_object_names, $log->row_id,
+        ]);
+    }
+    fclose($file);
+
+    if ($output !== 'php://output') {
+        $this->info("{$logs->count()} baris ditulis ke {$output}.");
+    }
+
+    return 0;
+})->purpose('Cetak laporan CSV objek penempatan yang dibuang saat pindah ke satu objek per karyawan');

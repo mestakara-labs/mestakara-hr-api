@@ -6,6 +6,7 @@ use App\Enums\PayrollPeriodStatus;
 use App\Models\PayrollPeriod;
 use App\Support\DataPeriod;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Satu PERIODE ABSENSI "YYYY-MM" (bulan kalender). Periode sudah divalidasi Form Request dengan
@@ -13,7 +14,7 @@ use Illuminate\Support\Carbon;
  *
  *   $period = new AttendancePeriod('2026-10');
  *   $period->dates();            // ['2026-10-01', ..., '2026-10-31']
- *   $period->ensureNotLocked();  // 423 kalau periode upah sudah dikunci
+ *   $period->ensureNotLocked();  // 422 (errors.period) kalau periode upah sudah dikunci
  */
 class AttendancePeriod
 {
@@ -70,9 +71,20 @@ class AttendancePeriod
         return $this->status() === PayrollPeriodStatus::Locked;
     }
 
-    /** Tolak unggah & koreksi pada periode upah yang sudah dikunci (423). */
+    /**
+     * Tolak unggah & koreksi absensi / lembur pada periode upah yang sudah dikunci: 422, errors.period.
+     * Berlaku untuk SEMUA akun, termasuk Admin SDM; buka kunci dulu lewat POST /payroll/unlock (periode.kunci).
+     */
     public function ensureNotLocked(): void
     {
-        abort_if($this->isLocked(), 423, "Periode upah {$this->label()} sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.");
+        if ($this->isLocked()) {
+            throw ValidationException::withMessages(['period' => self::lockedMessage($this)]);
+        }
+    }
+
+    /** Pesan periode terkunci, mis. "Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah." */
+    public static function lockedMessage(self $period): string
+    {
+        return "Periode upah {$period->label()} sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.";
     }
 }

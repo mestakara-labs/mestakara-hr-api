@@ -38,7 +38,7 @@ class TransferSupervisorChanges
             return $this->applied($transfer);
         }
 
-        $transfer->loadMissing(['items.placementObjects', 'items.supervisors']);
+        $transfer->loadMissing(['items.supervisors']);
 
         return $this->preview($transfer->toPayload()['items'])['supervisor_changes'];
     }

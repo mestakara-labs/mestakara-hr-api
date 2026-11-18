@@ -5,7 +5,6 @@ namespace Tests\Feature\Attendance;
 use App\Enums\AttendanceSource;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
-use App\Models\AttendanceDayChange;
 use App\Models\CostCenter;
 use App\Models\Employee;
 use App\Models\EmployeeWageScheme;
@@ -158,7 +157,7 @@ class AttendanceDataTest extends TestCase
         $this->getJson('/api/v1/overtime-entries?period=2026-10&type=daftar_hadir&employee_category=casual')->assertUnprocessable();
     }
 
-    public function test_employee_detail_lists_every_date_overtime_and_changes(): void
+    public function test_employee_detail_lists_every_date_and_overtime_without_change_history(): void
     {
         $this->terminate($this->ani, '2026-10-21');
         $this->storeCode($this->ani, '2026-10-01', 'K');
@@ -172,28 +171,27 @@ class AttendanceDataTest extends TestCase
             array_intersect_key($days[0], array_flip(['date', 'status_code', 'source', 'is_active'])));
         $this->assertNull($days[1]['status_code']);
         $this->assertFalse($days[20]['is_active']);   // 21 Oktober: sudah nonaktif
-        $response->assertJsonCount(1, 'data.overtime')->assertJsonPath('data.changes.0.action', 'Dibuat');
+        $response->assertJsonCount(1, 'data.overtime')
+            ->assertJsonPath('data.days.0.is_accessible', true)
+            ->assertJsonPath('data.overtime.0.source', 'import_excel')
+            ->assertJsonMissingPath('data.changes');
     }
 
-    public function test_manual_correction_requires_reason_wins_over_import_and_is_recorded(): void
+    public function test_manual_correction_wins_over_import_and_keeps_last_editor(): void
     {
         $this->storeCode($this->ani, '2026-10-05', 'K');
         $url = "/api/v1/employees/{$this->ani->id}/attendance";
 
-        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => 'S', 'reason' => ''])
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.reason.0', 'Alasan koreksi wajib diisi');
-
-        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => 'S', 'reason' => 'Surat dokter menyusul'])
+        // Alasan tidak diperlukan lagi (riwayat perubahan tidak disimpan).
+        $response = $this->putJson($url, ['date' => '2026-10-05', 'status_code' => 'S'])
             ->assertOk()
             ->assertJsonPath('data.outcome', 'Diubah')
             ->assertJsonPath('data.days.4.status_code', 'S')
             ->assertJsonPath('data.days.4.source', 'manual')
-            ->assertJsonPath('data.days.4.updated_by', 'Admin SDM');
-
-        $change = AttendanceDayChange::where('action', 'Diubah')->sole();
-        $this->assertSame(['manual', 'Surat dokter menyusul'], [$change->source->value, $change->reason]);
-        $this->assertSame(['K', 'S'], [$change->items()->sole()->old_value, $change->items()->sole()->new_value]);
+            ->assertJsonPath('data.days.4.updated_by.name', 'Admin SDM')
+            ->assertJsonPath('data.days.4.updated_by.role', 'Admin SDM')
+            ->assertJsonPath('data.days.4.updated_by.sub_unit_name', null);
+        $this->assertNotNull($response->json('data.days.4.updated_at'));
 
         // Impor Excel berikutnya tidak menimpa koreksi manual.
         $spreadsheet = $this->template('daftar_hadir');
@@ -202,7 +200,7 @@ class AttendanceDataTest extends TestCase
         $this->assertSame('S', AttendanceDay::sole()->status_code->value);
 
         // status_code null = kosongkan.
-        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => null, 'reason' => 'Salah input'])
+        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => null])
             ->assertOk()
             ->assertJsonPath('data.outcome', 'Dihapus');
         $this->assertSame(0, AttendanceDay::count());
@@ -228,7 +226,9 @@ class AttendanceDataTest extends TestCase
             ->assertJsonPath('errors.status_code.0', 'Kode harus K, DW, I, S, M, C, atau L');
 
         PayrollPeriod::create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked]);
-        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => 'K', 'reason' => 'x'])->assertStatus(423);
+        $this->putJson($url, ['date' => '2026-10-05', 'status_code' => 'K'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.period.0', 'Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.');
         $this->getJson("{$url}?period=2026-10")->assertOk();
         $this->assertSame(0, AttendanceDay::where('source', AttendanceSource::Manual)->count());
     }

@@ -146,7 +146,7 @@ class PayrollExportTest extends TestCase
     public function test_group_sheets_are_split_per_placement_object_with_subtotals_and_others_last(): void
     {
         // Ani di Tea Walk, Euis di Bosscha Space (3 K = 300.000), Dodi tanpa objek (2 K = 200.000) -> LAINNYA paling akhir.
-        PositionAssignment::where('employee_id', $this->ani->id)->sole()->placementObjects()->attach(PlacementObject::factory()->create(['name' => 'Tea Walk']));
+        PositionAssignment::where('employee_id', $this->ani->id)->sole()->update(['placement_object_id' => PlacementObject::factory()->create(['name' => 'Tea Walk'])->id]);
         $this->mountainEmployee('Euis', '8101', 3, 'Bosscha Space');
         $this->mountainEmployee('Dodi', '8102', 2, null);
 
@@ -509,7 +509,7 @@ class PayrollExportTest extends TestCase
         $employee = $this->casual($name, $registration);
         $assignment = PositionAssignment::factory()->create(['employee_id' => $employee->id]);
         if ($objectName !== null) {
-            $assignment->placementObjects()->attach(PlacementObject::factory()->create(['name' => $objectName]));
+            $assignment->update(['placement_object_id' => PlacementObject::factory()->create(['name' => $objectName])->id]);
         }
         EmployeeWageScheme::create([
             'employee_id' => $employee->id, 'wage_type' => 'Harian', 'base_salary' => 2_600_000, 'working_days' => 26,

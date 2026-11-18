@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\WageType;
 use App\Models\Concerns\AppendOnly;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 ])]
 class EmployeeWageScheme extends Model
 {
-    use AppendOnly, HasUuids;
+    use AppendOnly, Auditable, HasUuids;
 
     /** Isian skema upah (yang disalin dari catatan lama saat membuat catatan baru). */
     public const SCHEME_FIELDS = [

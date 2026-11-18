@@ -11,6 +11,7 @@ use App\Models\EmployeeFamilyMember;
 use App\Models\PositionAssignment;
 use App\Services\EmployeeStatusService;
 use App\Support\DataPeriod;
+use App\Support\SubUnitAccess;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -59,7 +60,7 @@ class EmployeeExportService
         'CE' => [EducationLevel::S3],
     ];
 
-    public function __construct(private EmployeeStatusService $statusService) {}
+    public function __construct(private EmployeeStatusService $statusService, private SubUnitAccess $access) {}
 
     /**
      * Baris data karyawan dengan status kepegawaian tertentu (null = semua karyawan), per periode data
@@ -74,11 +75,12 @@ class EmployeeExportService
     {
         $asOf = DataPeriod::asOfOrToday($period);
 
-        $employees = Employee::query()
+        // Admin Sub Unit: hanya karyawan sub unitnya pada periode itu (lihat SubUnitAccess).
+        $employees = $this->access->scopeEmployees(Employee::query(), $period)
             // Tanpa periode: saring dari kolom status (per hari ini), seperti halaman Data Karyawan.
             ->when($activeStatus !== null && $period === null, fn ($query) => $query->where('active_status', $activeStatus))
             ->with([
-                'assignments.position', 'assignments.subUnit', 'assignments.placementObjects',
+                'assignments.position', 'assignments.subUnit', 'assignments.placementObject',
                 'activationItems.activation', 'terminationItems.termination', 'educations', 'familyMembers',
             ])
             ->get()
@@ -123,7 +125,7 @@ class EmployeeExportService
 
             // --- Penempatan (jabatan utama) --------------------------------------
             'J' => $this->upper($main?->subUnit->afdeling_code),
-            'K' => $this->upper($main?->placementObjects->pluck('name')->implode(', ')),
+            'K' => $this->upper($main?->placementObject?->name),
             'L' => $this->upper($main?->subUnit->name),
 
             // --- Biodata -------------------------------------------------------------

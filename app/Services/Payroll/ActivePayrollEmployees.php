@@ -21,7 +21,7 @@ class ActivePayrollEmployees
     /** Relasi yang dibutuhkan WageSchemeEmployeeResource & template impor. */
     public const RELATIONS = [
         'activationItems.activation', 'terminationItems.termination',
-        'assignments.position', 'assignments.subUnit', 'assignments.placementObjects',
+        'assignments.position', 'assignments.subUnit', 'assignments.placementObject',
         'wageSchemes.payrollGroup', 'wageSchemes.creator', 'bankAccounts', 'costCenterHistories.costCenter',
     ];
 

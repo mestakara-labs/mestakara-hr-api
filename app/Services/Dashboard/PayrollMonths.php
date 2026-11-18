@@ -7,6 +7,7 @@ use App\Services\Attendance\AttendancePeriod;
 use App\Services\Attendance\AttendanceSummaryService;
 use App\Services\Payroll\PayrollCalculator;
 use App\Services\Payroll\PayrollData;
+use App\Support\SubUnitAccess;
 
 /**
  * ANGKA UPAH PER BULAN untuk dashboard & analitik — SUMBERNYA SAMA dengan Daftar Upah (PayrollData: periode dikunci
@@ -42,6 +43,7 @@ class PayrollMonths
         AttendanceEmployees $attendanceEmployees,
         AttendanceSummaryService $summaryService,
         private WorkforceFacts $workforce,
+        private SubUnitAccess $access,
     ) {
         // Karyawan dimuat sekali (WorkforceFacts) dan dipakai untuk semua bulan dalam permintaan ini.
         $this->calculator = new PayrollCalculator($attendanceEmployees->useEmployees($workforce->employees()), $summaryService);
@@ -56,7 +58,7 @@ class PayrollMonths
     {
         if (! isset($this->rowsByMonth[$month])) {
             $period = new AttendancePeriod($month);
-            $rows = PayrollData::load($period, $this->calculator)->rows;
+            $rows = $this->visibleRows($period, PayrollData::load($period, $this->calculator)->rows);
             $facts = $this->workforce->forEmployees($period->referenceDate(), array_keys($rows));
             $items = [];
             foreach ($rows as $employeeId => $row) {
@@ -69,6 +71,24 @@ class PayrollMonths
             $this->rowsByMonth[$month],
             fn (array $item) => $filters->matches($item['facts'], $item['row']),
         ));
+    }
+
+    /**
+     * Admin Sub Unit: hanya baris karyawan yang punya penugasan di sub unitnya pada bulan itu (minimal satu hari).
+     *
+     * @param  array<string, array<string, mixed>>  $rows  dikunci id karyawan
+     * @return array<string, array<string, mixed>>
+     */
+    private function visibleRows(AttendancePeriod $period, array $rows): array
+    {
+        $employees = $this->workforce->employees();
+
+        return array_filter(
+            $rows,
+            fn (string $employeeId) => $employees->has($employeeId)
+                && $this->access->seesLoadedEmployee($employees->get($employeeId), $period->start(), $period->end()),
+            ARRAY_FILTER_USE_KEY,
+        );
     }
 
     /**

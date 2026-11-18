@@ -14,6 +14,7 @@ use App\Models\SubUnit;
 use App\Services\Dashboard\DashboardWidgets;
 use App\Services\Dashboard\Dimensions;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -69,11 +70,16 @@ class DashboardController extends Controller
 
     /**
      * Pilihan filter dashboard & analitik
+     *
+     * Admin Sub Unit: pilihan sub unit hanya sub unitnya sendiri.
      */
-    public function filterOptions(): JsonResponse
+    public function filterOptions(SubUnitAccess $access): JsonResponse
     {
         return ApiResponse::success([
-            'sub_units' => SubUnit::query()->orderBy('name')->get(['id', 'name']),
+            'sub_units' => SubUnit::query()
+                ->when($access->isLimited(), fn ($query) => $query->whereKey($access->subUnitId))
+                ->orderBy('name')
+                ->get(['id', 'name']),
             'divisions' => Division::query()->orderBy('name')->get(['id', 'name']),
             'segments' => PlacementCategory::query()->orderBy('name')->get(['id', 'name']),
             'placement_objects' => PlacementObject::query()->orderBy('name')->get(['id', 'name', 'category_id'])

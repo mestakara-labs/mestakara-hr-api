@@ -5,7 +5,6 @@ namespace Tests\Feature\Attendance;
 use App\Enums\AttendanceSource;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
-use App\Models\AttendanceDayChange;
 use App\Models\AttendanceImportBatch;
 use App\Models\AttendanceImportConflict;
 use App\Models\CostCenter;
@@ -439,12 +438,6 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(['diganti', 'aktif'], AttendanceImportBatch::orderBy('created_at')->orderBy('id')->get()->map(fn ($batch) => $batch->status->value)->all());
         $conflict = AttendanceImportConflict::sole();
         $this->assertSame(['I', 'manual', 'K'], [$conflict->current_value, $conflict->current_source->value, $conflict->file_value]);
-
-        // Hari yang dikosongkan tetap punya jejak walaupun barisnya sudah dihapus.
-        $cleared = AttendanceDayChange::where('action', 'Dihapus')->where('employee_id', $this->ani->id)->sole();
-        $this->assertNull($cleared->attendance_day_id);
-        $this->assertSame('2026-10-02', $cleared->date->toDateString());
-        $this->assertSame(['status_code', 'K', null], [$cleared->items()->sole()->field, $cleared->items()->sole()->old_value, $cleared->items()->sole()->new_value]);
     }
 
     public function test_template_reuploaded_as_is_skips_rows_equal_to_manual_or_mobile_entries(): void
@@ -512,9 +505,9 @@ class AttendanceImportTest extends TestCase
         $spreadsheet = $this->template('daftar_hadir');
 
         $this->import($spreadsheet, 'daftar_hadir')
-            ->assertStatus(423)
-            ->assertJsonPath('message', 'Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.');
-        $this->preview($spreadsheet, 'daftar_hadir')->assertStatus(423);
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.period.0', 'Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.');
+        $this->preview($spreadsheet, 'daftar_hadir')->assertUnprocessable()->assertJsonValidationErrors('period');
 
         $this->getJson('/api/v1/attendance-imports?period=2026-10&employee_category=casual')
             ->assertOk()

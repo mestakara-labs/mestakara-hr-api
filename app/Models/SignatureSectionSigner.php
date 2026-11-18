@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\SignatorySource;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['signature_section_id', 'sort_order', 'source', 'employee_id', 'name', 'position'])]
 class SignatureSectionSigner extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     public $timestamps = false;
 

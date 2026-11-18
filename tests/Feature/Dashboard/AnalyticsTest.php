@@ -2,6 +2,10 @@
 
 namespace Tests\Feature\Dashboard;
 
+use App\Models\PlacementObject;
+use App\Models\PositionAssignment;
+use App\Services\Attendance\AttendancePeriod;
+use App\Services\Payroll\PayrollData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use Tests\TestCase;
@@ -39,6 +43,23 @@ class AnalyticsTest extends TestCase
             'count' => 3,
             'previous' => $this->payrollTotal('2026-09'),
         ], $data['summary']);
+    }
+
+    public function test_concurrent_position_object_is_stored_but_not_counted(): void
+    {
+        // Ani (Definitif di Tea Bridge) juga merangkap Plt di objek ATV: objek rangkap tersimpan tetapi tidak dihitung.
+        $atv = PlacementObject::factory()->create(['name' => 'ATV']);
+        PositionAssignment::factory()->for($this->ani)->atBrmLevel(2)->create(['assignment_status' => 'Plt', 'placement_object_id' => $atv->id]);
+
+        $analytics = $this->getJson('/api/v1/analytics?topic=payroll&metric=headcount&group_by=placement_object&'.self::OCTOBER)->assertOk()->json('data');
+        $this->assertSame(['Tea Bridge' => 1], array_column(array_filter($analytics['rows'], fn (array $row) => $row['key'] !== 'tanpa'), 'value', 'label'));
+        $this->assertSame($analytics['summary']['total'], array_sum(array_column($analytics['rows'], 'value')));
+
+        $payrollRow = collect(PayrollData::load(new AttendancePeriod('2026-10'))->rows)->firstWhere('employee_id', $this->ani->id);
+        $this->assertSame('Tea Bridge', $payrollRow['placement_object_name']);
+
+        $summaryRow = collect($this->getJson('/api/v1/attendance-summaries?period=2026-10&employee_category=casual')->assertOk()->json('data'))->firstWhere('id', $this->ani->id);
+        $this->assertSame(['id' => $this->teaBridge->id, 'name' => 'Tea Bridge'], $summaryRow['placement_object']);
     }
 
     public function test_payroll_headcount_counts_each_person_once(): void

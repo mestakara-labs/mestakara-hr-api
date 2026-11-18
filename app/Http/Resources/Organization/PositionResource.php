@@ -19,7 +19,7 @@ class PositionResource extends JsonResource
         'division',
         'activeAssignments.employee',
         'activeAssignments.subUnit',
-        'activeAssignments.placementObjects',
+        'activeAssignments.placementObject',
         'activeAssignments.supervisors',
     ];
 
@@ -60,7 +60,8 @@ class PositionResource extends JsonResource
             /** String kosong kalau No. WhatsApp belum diisi (TIDAK diganti nomor telepon). */
             'whatsapp' => $employee->whatsapp ?? '',
             'sub_unit_name' => $assignment->subUnit->name,
-            'placement_object_names' => $assignment->placementObjects->pluck('name'),
+            /** Nama objek penempatan penugasan ini; null = tanpa objek. */
+            'placement_object_name' => $assignment->placementObject?->name,
             // Atasan yang penugasannya sudah selesai tidak digambar lagi di bagan.
             'supervisor_assignment_ids' => $assignment->supervisors
                 ->filter(fn (PositionAssignment $supervisor) => $supervisor->isActive())

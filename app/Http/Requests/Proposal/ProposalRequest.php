@@ -126,7 +126,7 @@ abstract class ProposalRequest extends FormRequest
         return trim((string) ($row[$key] ?? ''));
     }
 
-    /** Daftar teks satu isian item, mis. placement_object_ids. */
+    /** Daftar teks satu isian item, mis. supervisor_assignment_ids. */
     protected function list(array $row, string $key): array
     {
         return array_values(array_unique(array_map('strval', (array) ($row[$key] ?? []))));

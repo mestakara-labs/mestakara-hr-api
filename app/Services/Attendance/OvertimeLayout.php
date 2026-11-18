@@ -62,7 +62,7 @@ class OvertimeLayout
         'employment_status' => ['E', 'Status*', 20, 4],
         'sub_unit' => ['F', 'Sub Unit*', 20, 5],
         'afdeling_code' => ['G', 'Kode Afd*', 9, 6],
-        'placement_objects' => ['H', 'Objek Penempatan*', 22, 7],
+        'placement_object' => ['H', 'Objek Penempatan*', 22, 7],
         'payroll_group' => ['I', 'Kelompok Upah*', 18, 8],
         'cost_center_code' => ['J', 'Cost Center*', 13, 9],
         'cost_center_name' => ['K', 'Uraian Cost Center*', 22, 10],

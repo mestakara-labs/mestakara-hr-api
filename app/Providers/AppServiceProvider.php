@@ -2,12 +2,17 @@
 
 namespace App\Providers;
 
+use App\Enums\Ability;
+use App\Models\User;
 use App\Services\Dashboard\AttendanceMonths;
 use App\Services\Dashboard\PayrollMonths;
 use App\Services\Dashboard\WorkforceFacts;
 use App\Support\ApiDocumentation;
+use App\Support\SubUnitAccess;
 use Dedoc\Scramble\Scramble;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -21,6 +26,9 @@ class AppServiceProvider extends ServiceProvider
         foreach ([WorkforceFacts::class, PayrollMonths::class, AttendanceMonths::class] as $service) {
             $this->onePerRequest($service);
         }
+
+        // Cakupan sub unit akun yang sedang login (Admin SDM / tanpa login = tidak dibatasi).
+        $this->app->bind(SubUnitAccess::class, fn (Application $app) => SubUnitAccess::of($app['auth']->user()));
     }
 
     /**
@@ -49,5 +57,21 @@ class AppServiceProvider extends ServiceProvider
         Scramble::configure()->withDocumentTransformers(
             fn ($openApi) => ApiDocumentation::useStandardErrorResponses($openApi),
         );
+
+        Gate::before(fn (User $user, string $ability) => self::checkAbility($user, $ability));
+    }
+
+    /**
+     * Pemeriksa semua ability di App\Enums\Ability (middleware "can:<ability>", Gate::allows, dst.) memakai matriks
+     * UserRole::abilities(). Ditolak = 403 "Anda tidak memiliki akses ke data ini.". null = bukan ability matriks.
+     */
+    private static function checkAbility(User $user, string $ability): ?Response
+    {
+        $known = Ability::tryFrom($ability);
+        if ($known === null) {
+            return null;
+        }
+
+        return $user->hasAbility($known) ? Response::allow() : Response::deny('Anda tidak memiliki akses ke data ini.');
     }
 }

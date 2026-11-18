@@ -27,7 +27,7 @@ use Illuminate\Http\UploadedFile;
  *   signer => [signer_source, signer_assignment_id, signer_name, signer_position, ...],
  *   basis  => isian dokumen dasar (StatusDocument::read dengan awalan "basis_"),
  *   items  => [[id, employee_id, from_assignment_id, position_id, assignment_status, sub_unit_id,
- *               placement_object_ids[], supervisor_assignment_ids[], end_date, notes, restore_subordinates], ...]
+ *               placement_object_id, supervisor_assignment_ids[], end_date, notes, restore_subordinates], ...]
  *
  * File: UploadedFile = file baru, true = file lama dipertahankan, null = tidak ada.
  *

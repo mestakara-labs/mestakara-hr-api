@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Resources\Auth\UserResource;
 use App\Models\User;
+use App\Services\Audit\AuditLogger;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +45,7 @@ class AuthController extends Controller
         }
 
         $user->update(['last_login_at' => now()]);
+        AuditLogger::record(AuditAction::Login, AuditEntity::User, $user->id, $user->name, null, $user);
         $token = $user->createToken('dashboard')->plainTextToken;
 
         return ApiResponse::success([

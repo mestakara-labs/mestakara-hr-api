@@ -11,6 +11,7 @@ use App\Models\WorkGroup;
 use App\Models\WorkGroupMember;
 use App\Models\WorkPattern;
 use App\Services\Schedule\Rotation;
+use App\Support\SubUnitAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Validator;
@@ -74,6 +75,12 @@ class WorkGroupRequest extends FormRequest
         ];
     }
 
+    /** Cakupan sub unit akun login: Admin Sub Unit hanya boleh memakai sub unit & karyawan sub unitnya. */
+    private function access(): SubUnitAccess
+    {
+        return app(SubUnitAccess::class);
+    }
+
     /** Regu yang sedang diubah (null saat tambah baru). */
     public function currentGroup(): ?WorkGroup
     {
@@ -113,6 +120,8 @@ class WorkGroupRequest extends FormRequest
         $subUnitId = (string) $this->input('sub_unit_id');
         if (! SubUnit::whereKey($subUnitId)->exists()) {
             $errors['sub_unit_id'] = 'Pilih Sub Unit';
+        } elseif (! $this->access()->allowsSubUnit($subUnitId)) {
+            $errors['sub_unit_id'] = 'Admin Sub Unit hanya dapat memakai sub unitnya sendiri';
         }
 
         if ($this->filled('placement_object_id')) {
@@ -142,6 +151,8 @@ class WorkGroupRequest extends FormRequest
                 $errors['leader_employee_id'] = 'Ketua regu tidak ditemukan';
             } elseif ($leader->active_status !== EmployeeActiveStatus::Active->value) {
                 $errors['leader_employee_id'] = 'Ketua regu harus karyawan Aktif';
+            } elseif (! $this->access()->canSeeEmployee($leader)) {
+                $errors['leader_employee_id'] = 'Ketua regu bukan karyawan sub unit Anda';
             }
         }
 
@@ -219,6 +230,11 @@ class WorkGroupRequest extends FormRequest
             }
             if ($employee->active_status !== EmployeeActiveStatus::Active->value) {
                 $errors[$key('employee_id')] = "{$employee->name} bukan karyawan Aktif";
+
+                continue;
+            }
+            if (! $this->access()->canSeeEmployee($employee)) {
+                $errors[$key('employee_id')] = "{$employee->name} bukan karyawan sub unit Anda";
 
                 continue;
             }

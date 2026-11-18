@@ -11,7 +11,7 @@ use App\Services\Activation\ActivationRules;
  *
  * Isian khusus setiap item (lihat ActivationItemPayload di front end):
  *   type, effective_date, origin_unit, notes,
- *   has_placement + position_id, assignment_status, sub_unit_id, placement_object_ids[],
+ *   has_placement + position_id, assignment_status, sub_unit_id, placement_object_id,
  *   supervisor_assignment_ids[], end_date   (rencana penempatan, opsional)
  *
  * Aturan pemeriksaannya di App\Services\Activation\ActivationRules.
@@ -39,7 +39,7 @@ class ActivationRequest extends ProposalRequest
             'position_id' => $this->text($row, 'position_id'),
             'assignment_status' => $this->text($row, 'assignment_status'),
             'sub_unit_id' => $this->text($row, 'sub_unit_id'),
-            'placement_object_ids' => $this->list($row, 'placement_object_ids'),
+            'placement_object_id' => $this->text($row, 'placement_object_id'),
             'supervisor_assignment_ids' => $this->list($row, 'supervisor_assignment_ids'),
             'end_date' => $this->text($row, 'end_date'),
         ];

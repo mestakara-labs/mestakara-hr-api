@@ -8,12 +8,11 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Absensi SATU karyawan pada SATU tanggal (tabel attendance_days) = dasar perhitungan upah.
  * Hanya kode K yang dibayar. Jangan tulis langsung: pakai App\Services\Attendance\AttendanceDayService
- * (aturan prioritas sumber, penguncian periode, dan jejak perubahan).
+ * (aturan prioritas sumber dan penguncian periode). Hanya data terakhir yang disimpan (updated_by, updated_at).
  */
 #[Fillable([
     'employee_id', 'date', 'status_code', 'clock_in_at', 'clock_out_at', 'worked_minutes', 'late_minutes',
@@ -23,7 +22,7 @@ class AttendanceDay extends Model
 {
     use HasUuids;
 
-    /** Isian hari absensi yang diisi sumber data (dan dicatat di jejak perubahan). */
+    /** Isian hari absensi yang diisi sumber data. */
     public const DATA_FIELDS = [
         'status_code', 'clock_in_at', 'clock_out_at', 'worked_minutes', 'late_minutes',
         'early_leave_minutes', 'schedule_id', 'notes',
@@ -61,11 +60,5 @@ class AttendanceDay extends Model
     public function updater(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by');
-    }
-
-    /** Jejak perubahan hari ini. */
-    public function changes(): HasMany
-    {
-        return $this->hasMany(AttendanceDayChange::class);
     }
 }

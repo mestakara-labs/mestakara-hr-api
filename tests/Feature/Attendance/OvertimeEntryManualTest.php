@@ -5,12 +5,12 @@ namespace Tests\Feature\Attendance;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
-use App\Models\OvertimeEntryChange;
 use App\Models\PayrollPeriod;
 use App\Models\Position;
 use App\Models\PositionAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -33,7 +33,7 @@ class OvertimeEntryManualTest extends TestCase
         PositionAssignment::factory()->for($this->ani)->for(Position::factory()->state(['title' => 'Pelaksana Wahana']))->create(['start_date' => '2026-01-01']);
     }
 
-    public function test_create_manual_entry_with_warnings_and_trail(): void
+    public function test_create_manual_entry_with_warnings_and_last_editor(): void
     {
         $this->storeCode($this->ani, '2026-10-07', 'L');
 
@@ -43,17 +43,15 @@ class OvertimeEntryManualTest extends TestCase
             ->assertJsonPath('data.duration_minutes', 300)
             ->assertJsonPath('data.crosses_midnight', true)
             ->assertJsonPath('data.position', 'Pelaksana Wahana')
-            ->assertJsonPath('data.warnings', ['Lebih dari 4 jam lembur pada tanggal ini (5 jam)', 'Tanggal ini berkode L (Libur) di daftar hadir']);
-
-        $change = OvertimeEntryChange::sole();
-        $this->assertSame(['Dibuat', 'manual', 'Lembur mendadak acara', 'Admin SDM'], [$change->action->value, $change->source->value, $change->reason, $change->changer->name]);
-        $this->assertSame(['22:00', '03:00'], [
-            $change->items()->where('field', 'start_time')->value('new_value'),
-            $change->items()->where('field', 'end_time')->value('new_value'),
-        ]);
+            ->assertJsonPath('data.warnings', ['Lebih dari 4 jam lembur pada tanggal ini (5 jam)', 'Tanggal ini berkode L (Libur) di daftar hadir'])
+            ->assertJsonPath('data.updated_by.name', 'Admin SDM')
+            ->assertJsonPath('data.updated_by.role', 'Admin SDM')
+            ->assertJsonPath('data.updated_by.sub_unit_name', null)
+            ->assertJsonStructure(['data' => ['updated_at']]);
+        $this->assertFalse(Schema::hasTable('overtime_entry_changes'));   // tanpa riwayat perubahan
     }
 
-    public function test_create_rejects_overlap_blocked_day_short_reason_and_other_period(): void
+    public function test_create_rejects_overlap_blocked_day_and_other_period(): void
     {
         $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:00', 'dw', 'rekomendasi_sistem');
         $this->storeCode($this->ani, '2026-10-08', 'S');
@@ -64,60 +62,52 @@ class OvertimeEntryManualTest extends TestCase
         $this->postJson('/api/v1/overtime-entries', $this->payload(['date' => '2026-10-08']))
             ->assertUnprocessable()
             ->assertJsonPath('errors.date.0', 'Tanggal ini berkode S (Sakit) di daftar hadir');
-        $this->postJson('/api/v1/overtime-entries', $this->payload(['reason' => 'oke']))
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.reason.0', 'Alasan minimal 5 karakter');
         $this->postJson('/api/v1/overtime-entries', $this->payload(['date' => '2026-09-30']))
             ->assertUnprocessable()
             ->assertJsonPath('errors.date.0', 'Tanggal di luar periode Oktober 2026');
     }
 
-    public function test_update_turns_excel_or_recommendation_row_into_manual_and_records_old_new(): void
+    public function test_update_turns_excel_or_recommendation_row_into_manual_with_last_editor(): void
     {
         $entry = $this->storeOvertime($this->ani, '2026-10-06', '17:00', '18:00', 'dw', 'rekomendasi_sistem');
+        $editor = User::factory()->create(['name' => 'Admin Kedua']);
+        Sanctum::actingAs($editor);
 
         $this->putJson("/api/v1/overtime-entries/{$entry->id}", [
-            'date' => '2026-10-06', 'start_time' => '17:00', 'end_time' => '19:30', 'description' => 'Persiapan acara', 'reason' => 'Jam sebenarnya lebih lama',
-        ])->assertOk()->assertJsonPath('data.source', 'manual')->assertJsonPath('data.duration_minutes', 150);
-
-        $change = OvertimeEntryChange::where('action', 'Diubah')->sole();
-        $items = $change->items()->get()->mapWithKeys(fn ($item) => [$item->field => [$item->old_value, $item->new_value]])->all();
-        $this->assertSame(['18:00', '19:30'], $items['end_time']);
-        $this->assertSame(['60', '150'], $items['duration_minutes']);
-        $this->assertSame(['rekomendasi_sistem', 'manual'], $items['source']);
-        $this->assertArrayNotHasKey('start_time', $items);   // tidak berubah, tidak dicatat
+            'date' => '2026-10-06', 'start_time' => '17:00', 'end_time' => '19:30', 'description' => 'Persiapan acara',
+        ])->assertOk()
+            ->assertJsonPath('data.source', 'manual')
+            ->assertJsonPath('data.duration_minutes', 150)
+            ->assertJsonPath('data.updated_by.name', 'Admin Kedua');
+        $this->assertSame($editor->id, $entry->fresh()->updated_by);
     }
 
-    public function test_delete_requires_reason_and_keeps_trail(): void
+    public function test_delete_needs_no_reason(): void
     {
         $entry = $this->storeOvertime($this->ani, '2026-10-06', '17:00', '18:00');
 
-        $this->deleteJson("/api/v1/overtime-entries/{$entry->id}", [])->assertUnprocessable()->assertJsonPath('errors.reason.0', 'Alasan wajib diisi');
-        $this->deleteJson("/api/v1/overtime-entries/{$entry->id}", ['reason' => 'Lembur dibatalkan'])->assertOk();
+        $this->deleteJson("/api/v1/overtime-entries/{$entry->id}")->assertOk();
 
         $this->assertFalse(OvertimeEntry::whereKey($entry->id)->exists());
-        $change = OvertimeEntryChange::sole();
-        $this->assertSame(['Dihapus', null, '2026-10-06'], [$change->action->value, $change->overtime_entry_id, $change->date->toDateString()]);
-        $this->assertSame('17:00', $change->items()->where('field', 'start_time')->value('old_value'));
     }
 
     public function test_locked_period_rejects_create_update_and_delete(): void
     {
         $entry = $this->storeOvertime($this->ani, '2026-10-06', '17:00', '18:00');
         PayrollPeriod::create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked]);
-        $message = 'Periode upah Oktober 2026 sudah dikunci. Lembur bulan itu tidak bisa diubah.';
+        $message = 'Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.';
 
         $this->postJson('/api/v1/overtime-entries', $this->payload())->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
-        $this->putJson("/api/v1/overtime-entries/{$entry->id}", [...$this->payload(), 'reason' => 'Ubah jam'])->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
-        $this->deleteJson("/api/v1/overtime-entries/{$entry->id}", ['reason' => 'Hapus saja'])->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
-        $this->assertSame(0, OvertimeEntryChange::count());
+        $this->putJson("/api/v1/overtime-entries/{$entry->id}", $this->payload())->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
+        $this->deleteJson("/api/v1/overtime-entries/{$entry->id}")->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
+        $this->assertTrue(OvertimeEntry::whereKey($entry->id)->exists());
     }
 
     private function payload(array $overrides = []): array
     {
         return [
             'period' => '2026-10', 'employee_id' => $this->ani->id, 'overtime_type' => 'reguler', 'date' => '2026-10-05',
-            'start_time' => '17:00', 'end_time' => '19:00', 'description' => 'Persiapan acara', 'reason' => 'Lembur mendadak acara',
+            'start_time' => '17:00', 'end_time' => '19:00', 'description' => 'Persiapan acara',
             ...$overrides,
         ];
     }

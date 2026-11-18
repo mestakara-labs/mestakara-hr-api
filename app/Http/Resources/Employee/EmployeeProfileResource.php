@@ -28,7 +28,7 @@ class EmployeeProfileResource extends JsonResource
 {
     public const RELATIONS = [
         'educations.certificateFile', 'familyMembers',
-        'activeAssignments.position.division', 'activeAssignments.subUnit', 'activeAssignments.placementObjects.category',
+        'activeAssignments.position.division', 'activeAssignments.subUnit', 'activeAssignments.placementObject.category',
         'activationItems.activation', 'terminationItems.termination',
         'bankAccounts', 'costCenterHistories.costCenter',
     ];
@@ -36,7 +36,7 @@ class EmployeeProfileResource extends JsonResource
     /** Relasi tambahan untuk tanggal acuan: semua penugasan (untuk jabatan & penempatan pada tanggal itu). */
     public const RELATIONS_FOR_PERIOD = [
         ...self::RELATIONS,
-        'assignments.position.division', 'assignments.subUnit', 'assignments.placementObjects.category',
+        'assignments.position.division', 'assignments.subUnit', 'assignments.placementObject.category',
     ];
 
     /** Tanggal acuan periode; null = hari ini (perilaku biasa). */
@@ -170,7 +170,7 @@ class EmployeeProfileResource extends JsonResource
         $position = $assignment->position;
         $division = $position->division;
         $subUnit = $assignment->subUnit;
-        $placementObject = $assignment->placementObjects->first();
+        $placementObject = $assignment->placementObject;
 
         return [
             'assignment_id' => $assignment->id,

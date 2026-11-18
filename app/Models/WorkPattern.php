@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -20,7 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name', 'cycle_days', 'description'])]
 class WorkPattern extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     /** Batas panjang siklus. */
     public const MIN_CYCLE_DAYS = 1;

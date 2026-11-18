@@ -12,11 +12,12 @@ use App\Models\SubUnit;
  * ATURAN RENCANA PENEMPATAN (calon penugasan jabatan) — dipakai Mutasi dan Penambahan Karyawan.
  *
  *   - Jabatan, Status Jabatan, dan Sub Unit wajib & harus ada
- *   - Objek penempatan (opsional, boleh lebih dari satu) harus tersedia di sub unit yang dipilih
+ *   - Objek penempatan (opsional, SATU) harus tersedia di sub unit yang dipilih. Jabatan rangkap boleh punya objek,
+ *     tetapi yang dihitung hanya objek jabatan utama (lihat Employee::mainAssignment)
  *   - Atasan wajib mulai BRM-2: penugasan AKTIF karyawan lain dengan level BRM lebih tinggi
  *   - TMT Selesai (opsional) tidak boleh lebih awal dari TMT mulai
  *
- * Isian ($placement): position_id, assignment_status, sub_unit_id, placement_object_ids[],
+ * Isian ($placement): position_id, assignment_status, sub_unit_id, placement_object_id,
  * supervisor_assignment_ids[], end_date (semua teks; "" = kosong).
  */
 class PlacementRules
@@ -54,13 +55,10 @@ class PlacementRules
             $errors['sub_unit_id'] = 'Sub unit tidak ditemukan';
         }
 
-        foreach ($placement['placement_object_ids'] as $objectId) {
-            $object = PlacementObject::with('subUnits')->find($objectId);
-
-            if ($object === null) {
-                $errors['placement_object_ids'] = 'Objek penempatan tidak ditemukan';
-            } elseif (! $object->subUnits->contains('id', $placement['sub_unit_id'])) {
-                $errors['placement_object_ids'] = "Objek \"{$object->name}\" tidak tersedia di sub unit yang dipilih";
+        if ($placement['placement_object_id'] !== '') {
+            $objectError = self::objectError($placement);
+            if ($objectError !== null) {
+                $errors['placement_object_id'] = $objectError;
             }
         }
 
@@ -78,6 +76,20 @@ class PlacementRules
         }
 
         return $errors;
+    }
+
+    /** Pesan kesalahan objek penempatan yang diisi, atau null kalau benar. */
+    private static function objectError(array $placement): ?string
+    {
+        $object = PlacementObject::with('subUnits')->find($placement['placement_object_id']);
+        if ($object === null) {
+            return 'Objek penempatan tidak ditemukan';
+        }
+        if (! $object->subUnits->contains('id', $placement['sub_unit_id'])) {
+            return "Objek \"{$object->name}\" tidak tersedia di sub unit yang dipilih";
+        }
+
+        return null;
     }
 
     /** Pesan kesalahan atasan langsung, atau null kalau benar. */

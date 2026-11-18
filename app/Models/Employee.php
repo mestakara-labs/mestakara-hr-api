@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Enums\AssignmentStatus;
 use App\Enums\EducationLevel;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\EmploymentStatus;
+use App\Models\Concerns\Auditable;
 use App\Support\EffectiveRecords;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Collection;
@@ -29,7 +29,7 @@ use Illuminate\Support\Carbon;
 ])]
 class Employee extends Model
 {
-    use HasFactory, HasUuids;
+    use Auditable, HasFactory, HasUuids;
 
     /**
      * Isian biodata yang WAJIB untuk karyawan aktif: [nama isian => label].
@@ -154,10 +154,9 @@ class Employee extends Model
     public function assignmentsByPriorityOn(?Carbon $date = null): Collection
     {
         return $this->assignmentsOn($date)
-            ->sortBy(fn (PositionAssignment $assignment) => [
-                $assignment->assignment_status === AssignmentStatus::Definitive->value ? 0 : 1,
-                $assignment->position->brm_level,
-            ])
+            ->sortBy(fn (PositionAssignment $assignment) => PositionAssignment::priorityKey(
+                $assignment->assignment_status, $assignment->position->brm_level,
+            ))
             ->values();
     }
 

@@ -23,7 +23,7 @@ use Illuminate\Http\JsonResponse;
  *   PUT    /overtime-entries/{id}     ubah (baris Excel / rekomendasi yang diubah menjadi manual)
  *   DELETE /overtime-entries/{id}     hapus { reason }
  *
- * Aturan & jejak di App\Services\Attendance\OvertimeEntryService.
+ * Aturan di App\Services\Attendance\OvertimeEntryService.
  */
 class OvertimeEntryController extends Controller
 {
@@ -71,7 +71,7 @@ class OvertimeEntryController extends Controller
      */
     public function destroy(OvertimeEntryRequest $request, OvertimeEntry $overtimeEntry): JsonResponse
     {
-        $this->entryService->delete($overtimeEntry, $request->validated('reason'));
+        $this->entryService->delete($overtimeEntry);
 
         return ApiResponse::success(null, 'Lembur berhasil dihapus.');
     }

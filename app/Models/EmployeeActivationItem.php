@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use App\Models\Concerns\HasStatusDocument;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -17,12 +18,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
     'activation_id', 'employee_id', 'type', 'effective_date', 'origin_unit', 'previous_termination_item_id',
     'document_type', 'document_number', 'document_date', 'document_file_id',
     'signer_source', 'signer_assignment_id', 'signer_name', 'signer_position',
-    'position_id', 'assignment_status', 'sub_unit_id', 'assignment_end_date', 'new_assignment_id',
+    'position_id', 'assignment_status', 'sub_unit_id', 'placement_object_id', 'assignment_end_date', 'new_assignment_id',
     'user_reactivated', 'notes',
 ])]
 class EmployeeActivationItem extends Model
 {
-    use HasStatusDocument, HasUuids;
+    use Auditable, HasStatusDocument, HasUuids;
 
     protected function casts(): array
     {
@@ -54,10 +55,10 @@ class EmployeeActivationItem extends Model
         return $this->belongsTo(SubUnit::class);
     }
 
-    public function placementObjects(): BelongsToMany
+    /** Objek penempatan rencana penempatan (paling banyak satu, hanya untuk jabatan utama). */
+    public function placementObject(): BelongsTo
     {
-        return $this->belongsToMany(PlacementObject::class, 'activation_item_placement_objects', 'activation_item_id')
-            ->orderBy('placement_objects.id');
+        return $this->belongsTo(PlacementObject::class);
     }
 
     public function supervisors(): BelongsToMany

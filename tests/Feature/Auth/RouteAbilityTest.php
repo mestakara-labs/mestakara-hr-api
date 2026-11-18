@@ -1,0 +1,86 @@
+<?php
+
+namespace Tests\Feature\Auth;
+
+use App\Enums\Ability;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Route as Router;
+use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Pengujian hak akses per route (middleware "can:<ability>", matriks UserRole::abilities()).
+ * Penyaringan data per sub unit diuji terpisah (bagian B2).
+ */
+class RouteAbilityTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** Route yang boleh dipakai semua akun login tanpa ability khusus. */
+    private const OPEN_ROUTES = ['api/v1/login', 'api/v1/logout', 'api/v1/me'];
+
+    public function test_every_api_route_requires_a_known_ability(): void
+    {
+        $abilities = array_map(fn (Ability $ability) => "can:{$ability->value}", Ability::cases());
+        $unguarded = collect(Router::getRoutes()->getRoutes())
+            ->filter(fn (Route $route) => str_starts_with($route->uri(), 'api/v1/') && ! in_array($route->uri(), self::OPEN_ROUTES, true))
+            ->reject(fn (Route $route) => array_intersect($route->gatherMiddleware(), $abilities) !== [])
+            ->map(fn (Route $route) => implode('|', $route->methods()).' '.$route->uri())
+            ->values()
+            ->all();
+
+        $this->assertSame([], $unguarded, 'Route tanpa middleware "can:<ability>"');
+    }
+
+    /** Satu endpoint wakil untuk setiap ability yang TIDAK dimiliki Admin Sub Unit. */
+    public static function adminSdmOnlyEndpoints(): array
+    {
+        return [
+            'master.kelola' => ['postJson', '/api/v1/divisions'],
+            'karyawan.ubah-data-penting' => ['postJson', '/api/v1/employees'],
+            'periode.kunci' => ['postJson', '/api/v1/payroll/lock'],
+            'jabatan-karyawan.kelola' => ['postJson', '/api/v1/position-assignments/supervisors'],
+            'mutasi.kelola' => ['getJson', '/api/v1/transfers'],
+            'penambahan.kelola' => ['getJson', '/api/v1/employee-activations'],
+            'penonaktifan.kelola' => ['getJson', '/api/v1/employee-terminations'],
+            'upah.kelola' => ['getJson', '/api/v1/cost-centers'],
+            'akun.kelola' => ['getJson', '/api/v1/users'],
+        ];
+    }
+
+    #[DataProvider('adminSdmOnlyEndpoints')]
+    public function test_sub_unit_admin_is_refused_with_403(string $method, string $uri): void
+    {
+        Sanctum::actingAs(User::factory()->subUnitAdmin()->create());
+
+        $this->{$method}($uri)
+            ->assertForbidden()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'Anda tidak memiliki akses ke data ini.');
+    }
+
+    #[DataProvider('adminSdmOnlyEndpoints')]
+    public function test_admin_sdm_passes_the_ability_check(string $method, string $uri): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->assertNotSame(403, $this->{$method}($uri)->status());
+    }
+
+    public function test_sub_unit_admin_may_use_its_own_abilities(): void
+    {
+        Sanctum::actingAs(User::factory()->subUnitAdmin()->create());
+
+        $this->getJson('/api/v1/employees')->assertOk();            // karyawan.lihat
+        $this->getJson('/api/v1/divisions')->assertOk();            // master.lihat
+        $this->getJson('/api/v1/shifts')->assertOk();               // master.lihat
+        $this->getJson('/api/v1/work-groups')->assertOk();          // regu.kelola
+        $this->assertNotSame(403, $this->getJson('/api/v1/attendance-imports')->status());  // absensi.kelola
+        $this->assertNotSame(403, $this->getJson('/api/v1/dashboard')->status());           // dashboard.lihat
+        $this->assertNotSame(403, $this->getJson('/api/v1/overtime-entries')->status());    // lembur.kelola
+        $this->assertNotSame(403, $this->getJson('/api/v1/schedule-periods')->status());    // jadwal.kelola
+    }
+}

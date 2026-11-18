@@ -10,6 +10,7 @@ use App\Services\Schedule\ScheduleGenerator;
 use App\Services\Schedule\SchedulePeriodService;
 use App\Services\Schedule\ScheduleRegenerator;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,10 +35,12 @@ class SchedulePeriodController extends Controller
     /**
      * Daftar periode jadwal
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, SubUnitAccess $access): JsonResponse
     {
         $periods = SchedulePeriod::query()
             ->with(SchedulePeriodResource::RELATIONS)
+            // Admin Sub Unit: hanya jadwal sub unitnya (sub unit regu saat jadwal dibuat).
+            ->when($access->isLimited(), fn ($query) => $query->where('sub_unit_id', $access->subUnitId))
             ->when($request->query('group_id'), fn ($query, $groupId) => $query->where('work_group_id', $groupId))
             ->when($request->query('month'), fn ($query, $month) => $query->where('month', $month))
             ->orderByDesc('month')
@@ -51,12 +54,14 @@ class SchedulePeriodController extends Controller
      *
      * Body JSON: `{ group_id, month: "YYYY-MM" }`. Hanya bulan berjalan & bulan depan.
      */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, SubUnitAccess $access): JsonResponse
     {
         $group = WorkGroup::find($request->input('group_id'));
         if ($group === null) {
             throw ValidationException::withMessages(['group_id' => 'Pilih Regu Kerja']);
         }
+        // Admin Sub Unit hanya boleh membuat jadwal regu sub unitnya.
+        $access->ensureSubUnit($group->sub_unit_id);
 
         $month = (string) $request->input('month');
         if (! preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month)) {

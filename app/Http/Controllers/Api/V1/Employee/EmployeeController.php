@@ -13,6 +13,7 @@ use App\Services\Activation\ActivationService;
 use App\Services\EmployeeService;
 use App\Support\ApiResponse;
 use App\Support\DataPeriod;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -40,12 +41,14 @@ class EmployeeController extends Controller
      * `period=YYYY-MM` (opsional): status kepegawaian, masa kerja, dan jabatan utama dihitung per periode itu
      * (lihat App\Support\DataPeriod). Tanpa `period` = per hari ini.
      */
-    public function index(EmployeeIndexRequest $request): JsonResponse
+    public function index(EmployeeIndexRequest $request, SubUnitAccess $access): JsonResponse
     {
-        $asOf = DataPeriod::asOf($request->validated('period'));
+        $period = $request->validated('period');
+        $asOf = DataPeriod::asOf($period);
         $relations = $asOf === null ? self::RELATIONS : EmployeeProfileResource::RELATIONS_FOR_PERIOD;
 
-        $employees = Employee::query()->with($relations)->orderBy('id')->get();
+        // Admin Sub Unit: hanya karyawan sub unitnya pada periode itu (lihat SubUnitAccess).
+        $employees = $access->scopeEmployees(Employee::query(), $period)->with($relations)->orderBy('id')->get();
 
         return ApiResponse::success(
             $employees->map(fn (Employee $employee) => EmployeeProfileResource::make($employee)->asOf($asOf)),

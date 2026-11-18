@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
- * KOREKSI MANUAL satu tanggal absensi: { date, status_code (null = kosongkan), reason (wajib) }.
+ * KOREKSI MANUAL satu tanggal absensi: { date, status_code (null = kosongkan) }.
+ * Riwayat perubahan tidak disimpan, jadi `reason` tidak diperlukan lagi; kalau tetap dikirim, diabaikan.
  * Hanya karyawan Casual & Daily Worker (kode DW hanya untuk Casual); tanggal paling lambat bulan berjalan.
  */
 class EmployeeAttendanceRequest extends FormRequest
@@ -27,8 +28,6 @@ class EmployeeAttendanceRequest extends FormRequest
             'date' => ['required', 'date_format:Y-m-d'],
             /** Kode baru; null = kosongkan (tidak masuk). */
             'status_code' => ['present', 'nullable', Rule::enum(AttendanceCode::class)],
-            /** Alasan koreksi (wajib). */
-            'reason' => ['required', 'string', 'max:500'],
         ];
     }
 
@@ -39,7 +38,6 @@ class EmployeeAttendanceRequest extends FormRequest
             'date.date_format' => 'Tanggal harus berformat YYYY-MM-DD',
             'status_code.present' => 'Kode wajib dikirim (null untuk mengosongkan)',
             'status_code.enum' => 'Kode harus K, DW, I, S, M, C, atau L',
-            'reason.required' => 'Alasan koreksi wajib diisi',
         ];
     }
 

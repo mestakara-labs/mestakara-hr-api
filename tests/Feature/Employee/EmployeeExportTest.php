@@ -102,7 +102,7 @@ class EmployeeExportTest extends TestCase
         ]);
         $main = PositionAssignment::factory()->for($manager)->for($subUnit)
             ->for(Position::factory()->manager())->create(['start_date' => '2024-02-01']);
-        $main->placementObjects()->attach(PlacementObject::factory()->create(['name' => 'Tea Bridge']));
+        $main->update(['placement_object_id' => PlacementObject::factory()->create(['name' => 'Tea Bridge'])->id]);
         PositionAssignment::factory()->finished()->for($manager)->for($subUnit)
             ->for(Position::factory()->state(['title' => 'Asisten Tata Usaha']))->create();
         $manager->educations()->create(['level' => 'S1', 'institution' => 'Universitas Padjadjaran', 'major' => 'Agribisnis', 'graduation_year' => 2002, 'title_back' => 'S.P']);

@@ -133,7 +133,7 @@ class TransferRequest extends FormRequest
                 'position_id' => (string) ($row['position_id'] ?? ''),
                 'assignment_status' => (string) ($row['assignment_status'] ?? ''),
                 'sub_unit_id' => (string) ($row['sub_unit_id'] ?? ''),
-                'placement_object_ids' => array_values(array_unique(array_map('strval', (array) ($row['placement_object_ids'] ?? [])))),
+                'placement_object_id' => trim((string) ($row['placement_object_id'] ?? '')),
                 'supervisor_assignment_ids' => array_values(array_unique(array_map('strval', (array) ($row['supervisor_assignment_ids'] ?? [])))),
                 'end_date' => trim((string) ($row['end_date'] ?? '')),
                 'notes' => trim((string) ($row['notes'] ?? '')),

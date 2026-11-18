@@ -11,6 +11,7 @@ use App\Http\Requests\Attendance\AttendanceTemplateRequest;
 use App\Models\AttendanceImportBatch;
 use App\Services\Attendance\AttendanceImportService;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -22,7 +23,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *   GET  /attendance-imports?period=&employee_category=                status periode + riwayat unggahan per jenis
  *   GET  /attendance-imports/template?period=&type=&employee_category=  file .xlsx (bukan JSON)
  *   POST /attendance-imports/preview           periksa file, TIDAK menyimpan
- *   POST /attendance-imports                   simpan (422 kalau ada baris salah, 423 kalau periode dikunci)
+ *   POST /attendance-imports                   simpan (422 kalau ada baris salah atau periode dikunci)
  *
  * Alurnya ada di App\Services\Attendance\AttendanceImportService.
  */
@@ -36,7 +37,7 @@ class AttendanceImportController extends Controller
      * `sections` per kategori: Casual = daftar_hadir, lembur_reguler, lembur_dw; Daily Worker = daftar_hadir,
      * lembur_reguler. `entry_count` & `batches` hanya milik kategori itu; `batches` terbaru dulu.
      */
-    public function index(AttendanceCategoryRequest $request): JsonResponse
+    public function index(AttendanceCategoryRequest $request, SubUnitAccess $access): JsonResponse
     {
         $period = $request->period();
         $category = $request->employeeCategory();
@@ -44,6 +45,8 @@ class AttendanceImportController extends Controller
             ->with('uploader:id,name')
             ->where('period', $period->period)
             ->where('employee_category', $category)
+            // Admin Sub Unit: hanya unggahan dari sub unitnya.
+            ->when($access->isLimited(), fn ($query) => $query->where('sub_unit_id', $access->subUnitId))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get()

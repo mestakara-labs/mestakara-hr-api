@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -13,12 +14,12 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
  * penugasan lama yang diakhiri (from) + rencana penugasan baru (position, sub unit, objek, atasan).
  */
 #[Fillable([
-    'transfer_id', 'employee_id', 'from_assignment_id', 'position_id', 'assignment_status', 'sub_unit_id',
+    'transfer_id', 'employee_id', 'from_assignment_id', 'position_id', 'assignment_status', 'sub_unit_id', 'placement_object_id',
     'end_date', 'notes', 'restore_subordinates', 'excerpt_file_id', 'new_assignment_id',
 ])]
 class TransferItem extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     protected function casts(): array
     {
@@ -54,9 +55,10 @@ class TransferItem extends Model
         return $this->belongsTo(SubUnit::class);
     }
 
-    public function placementObjects(): BelongsToMany
+    /** Objek penempatan rencana penugasan baru (paling banyak satu, hanya untuk jabatan utama). */
+    public function placementObject(): BelongsTo
     {
-        return $this->belongsToMany(PlacementObject::class, 'transfer_item_placement_objects')->orderBy('placement_objects.id');
+        return $this->belongsTo(PlacementObject::class);
     }
 
     /** Atasan rencana penugasan baru (penugasan milik atasan). */

@@ -54,6 +54,8 @@ class SchedulePeriodService
         return DB::transaction(function () use ($group, $month, $userId) {
             $period = $group->schedulePeriods()->create([
                 'month' => $month,
+                // Sub unit regu SAAT jadwal dibuat: jadwal tetap milik sub unit ini walaupun regu dipindah kemudian.
+                'sub_unit_id' => $group->sub_unit_id,
                 'status' => SchedulePeriodStatus::Draft,
                 'generated_at' => now(),
                 'generated_by' => $userId,

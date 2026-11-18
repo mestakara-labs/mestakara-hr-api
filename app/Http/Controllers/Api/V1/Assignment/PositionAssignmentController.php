@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\V1\Assignment;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Assignment\AssignmentResource;
+use App\Models\Employee;
 use App\Models\PositionAssignment;
 use App\Services\FileStorage;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -26,10 +28,12 @@ class PositionAssignmentController extends Controller
      *
      * Terbaru (TMT mulai paling akhir) di atas. Isi `employee_id` untuk riwayat jabatan satu karyawan.
      */
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, SubUnitAccess $access): JsonResponse
     {
         $assignments = PositionAssignment::query()
             ->with(AssignmentResource::RELATIONS)
+            // Admin Sub Unit: hanya penugasan milik karyawan sub unitnya (hari ini).
+            ->when($access->isLimited(), fn ($query) => $query->whereIn('employee_id', $access->scopeEmployees(Employee::query())->select('id')))
             ->when($request->query('employee_id'), fn ($query, $employeeId) => $query->where('employee_id', $employeeId))
             ->orderByDesc('start_date')
             ->orderByDesc('id')

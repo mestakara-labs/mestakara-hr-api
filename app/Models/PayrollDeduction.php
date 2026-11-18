@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -13,7 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['period', 'employee_id', 'bpjs', 'pph21', 'unit', 'updated_by'])]
 class PayrollDeduction extends Model
 {
-    use HasUuids;
+    use Auditable, HasUuids;
 
     /** Isian potongan. */
     public const FIELDS = ['bpjs', 'pph21', 'unit'];

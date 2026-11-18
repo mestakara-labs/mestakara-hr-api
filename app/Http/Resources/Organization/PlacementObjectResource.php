@@ -31,4 +31,15 @@ class PlacementObjectResource extends JsonResource
             'assignment_count' => (int) $this->active_assignments_count,
         ];
     }
+
+    /**
+     * Ringkasan objek penempatan untuk resource lain (karyawan, skema upah, absensi, mutasi, ...):
+     * { id, name }, atau null kalau tanpa objek.
+     *
+     * @return array{id: string, name: string}|null
+     */
+    public static function summary(?PlacementObject $object): ?array
+    {
+        return $object === null ? null : ['id' => $object->id, 'name' => $object->name];
+    }
 }

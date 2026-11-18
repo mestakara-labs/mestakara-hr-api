@@ -2,12 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Objek penempatan (tabel placement_objects), mis. "Tea Bridge".
@@ -16,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 #[Fillable(['category_id', 'name', 'description'])]
 class PlacementObject extends Model
 {
-    use HasFactory, HasUuids;
+    use Auditable, HasFactory, HasUuids;
 
     public function category(): BelongsTo
     {
@@ -30,8 +32,8 @@ class PlacementObject extends Model
     }
 
     /** Semua penugasan jabatan di objek ini (aktif maupun riwayat). */
-    public function assignments(): BelongsToMany
+    public function assignments(): HasMany
     {
-        return $this->belongsToMany(PositionAssignment::class, 'assignment_placement_objects', 'placement_object_id', 'assignment_id');
+        return $this->hasMany(PositionAssignment::class);
     }
 }

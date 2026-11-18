@@ -8,6 +8,7 @@ use App\Models\Position;
 use App\Models\PositionAssignment;
 use App\Models\SubUnit;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,11 +59,12 @@ class PositionAssignmentSeeder extends Seeder
                     continue;
                 }
 
-                $assignment = PositionAssignment::updateOrCreate(
+                PositionAssignment::updateOrCreate(
                     ['employee_id' => $employee->id, 'notes' => self::NOTES],
                     [
                         'position_id' => $positionIds[$row['position_code']],
                         'sub_unit_id' => $subUnitIds[$row['sub_unit']],
+                        'placement_object_id' => self::firstObjectId($row['placement_objects'], $objectIds),
                         'assignment_status' => $row['assignment_status'],
                         'start_date' => $row['start_date'],
                         'decree_type' => $row['decree_type'],
@@ -70,11 +72,20 @@ class PositionAssignmentSeeder extends Seeder
                         'decree_date' => $row['decree_date'],
                     ],
                 );
-
-                $assignment->placementObjects()->sync(
-                    array_map(fn (string $name) => $objectIds[$name], $row['placement_objects']),
-                );
             }
         });
+    }
+
+    /**
+     * Data sumber boleh berisi beberapa objek; yang dipakai objek pertama menurut nama A–Z
+     * (aturan sama dengan migrasi "satu penugasan satu objek"). null = tanpa objek.
+     *
+     * @param  list<string>  $objectNames
+     */
+    private static function firstObjectId(array $objectNames, Collection $objectIds): ?string
+    {
+        sort($objectNames);
+
+        return $objectNames === [] ? null : $objectIds[$objectNames[0]];
     }
 }

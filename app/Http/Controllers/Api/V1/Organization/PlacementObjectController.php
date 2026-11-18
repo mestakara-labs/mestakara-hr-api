@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1\Organization;
 
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Organization\PlacementObjectRequest;
 use App\Http\Resources\Organization\PlacementObjectResource;
 use App\Models\PlacementObject;
+use App\Services\Audit\AuditLogger;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +48,7 @@ class PlacementObjectController extends Controller
     {
         $object = DB::transaction(function () use ($request) {
             $object = PlacementObject::create($request->safe()->except('sub_unit_ids'));
-            $object->subUnits()->sync(array_unique($request->validated('sub_unit_ids')));
+            $this->syncSubUnits($object, $request->validated('sub_unit_ids'));
 
             return $object;
         });
@@ -70,7 +73,7 @@ class PlacementObjectController extends Controller
     {
         DB::transaction(function () use ($request, $placementObject) {
             $placementObject->update($request->safe()->except('sub_unit_ids'));
-            $placementObject->subUnits()->sync(array_unique($request->validated('sub_unit_ids')));
+            $this->syncSubUnits($placementObject, $request->validated('sub_unit_ids'));
         });
 
         return ApiResponse::success($this->resource($placementObject), 'Objek penempatan berhasil diperbarui.');
@@ -104,5 +107,25 @@ class PlacementObjectController extends Controller
     private function counts(): array
     {
         return ['assignments as active_assignments_count' => fn ($query) => $query->active()];
+    }
+
+    /**
+     * Simpan sub unit tempat objek tersedia. Perubahan pivot tidak memicu event model, jadi dicatat manual
+     * di log audit (isian "sub_unit": nama sub unit lama -> baru).
+     *
+     * @param  list<string>  $subUnitIds
+     */
+    private function syncSubUnits(PlacementObject $object, array $subUnitIds): void
+    {
+        $namesOf = fn () => $object->subUnits()->orderBy('name')->pluck('name')->implode(', ') ?: null;
+        $before = $namesOf();
+        $object->subUnits()->sync(array_unique($subUnitIds));
+        $after = $namesOf();
+
+        if ($before !== $after) {
+            AuditLogger::record(AuditAction::Updated, AuditEntity::PlacementObject, $object->id, $object->name, [
+                AuditLogger::change('sub_unit', $before, $after),
+            ]);
+        }
     }
 }

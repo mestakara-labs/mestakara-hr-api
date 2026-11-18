@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\Auditable;
 use App\Models\Concerns\HasStatusDocument;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -21,7 +22,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 ])]
 class EmployeeTerminationItem extends Model
 {
-    use HasStatusDocument, HasUuids;
+    use Auditable, HasStatusDocument, HasUuids;
 
     protected function casts(): array
     {

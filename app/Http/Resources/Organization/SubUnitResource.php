@@ -27,4 +27,14 @@ class SubUnitResource extends JsonResource
             'object_count' => (int) $this->placement_objects_count,
         ];
     }
+
+    /**
+     * Ringkasan sub unit untuk ditempel di data lain (mis. akun login). null = tanpa sub unit.
+     *
+     * @return array{id: string, name: string, afdeling_code: string|null}|null
+     */
+    public static function summary(?SubUnit $subUnit): ?array
+    {
+        return $subUnit === null ? null : ['id' => $subUnit->id, 'name' => $subUnit->name, 'afdeling_code' => $subUnit->afdeling_code];
+    }
 }

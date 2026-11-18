@@ -1,0 +1,106 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Account;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Account\UserRequest;
+use App\Http\Resources\Account\UserAccountResource;
+use App\Models\User;
+use App\Services\Account\UserAccountService;
+use App\Support\ApiResponse;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Menu Akun: akun login dashboard (hanya ability akun.kelola = Admin SDM).
+ *
+ *   GET    /users                    daftar (urut nama)
+ *   POST   /users                    tambah
+ *   GET    /users/{id}               detail
+ *   PUT    /users/{id}               ubah (password diisi = reset kata sandi)
+ *   DELETE /users/{id}               hapus
+ *   POST   /users/{id}/activate      aktifkan
+ *   POST   /users/{id}/deactivate    nonaktifkan (token dicabut)
+ */
+class UserController extends Controller
+{
+    private const RELATIONS = ['employee', 'subUnit'];
+
+    public function __construct(private UserAccountService $accounts) {}
+
+    /**
+     * Daftar akun
+     */
+    public function index(): JsonResponse
+    {
+        return ApiResponse::success(UserAccountResource::collection(User::with(self::RELATIONS)->orderBy('name')->get()), 'Daftar akun.');
+    }
+
+    /**
+     * Tambah akun
+     *
+     * NIK akun disalin dari data karyawan. Admin Sub Unit wajib punya sub_unit_id; Admin SDM tidak.
+     */
+    public function store(UserRequest $request): JsonResponse
+    {
+        $user = $this->accounts->create($request->accountData());
+
+        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil ditambahkan.', 201);
+    }
+
+    /**
+     * Detail akun
+     */
+    public function show(User $user): JsonResponse
+    {
+        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Detail akun.');
+    }
+
+    /**
+     * Ubah akun
+     *
+     * Ditolak (422) kalau menurunkan peran Admin SDM aktif terakhir.
+     */
+    public function update(UserRequest $request, User $user): JsonResponse
+    {
+        $user = $this->accounts->update($user, $request->accountData());
+
+        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil diperbarui.');
+    }
+
+    /**
+     * Hapus akun
+     *
+     * Ditolak (422) untuk akun sendiri dan Admin SDM aktif terakhir.
+     */
+    public function destroy(Request $request, User $user): JsonResponse
+    {
+        $this->accounts->delete($user, $request->user());
+
+        return ApiResponse::success(null, 'Akun berhasil dihapus.');
+    }
+
+    /**
+     * Aktifkan akun
+     *
+     * Ditolak (422) kalau karyawan pemilik akun sudah nonaktif.
+     */
+    public function activate(User $user): JsonResponse
+    {
+        $user = $this->accounts->activate($user);
+
+        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil diaktifkan.');
+    }
+
+    /**
+     * Nonaktifkan akun
+     *
+     * Akun langsung keluar di semua perangkat. Ditolak (422) untuk akun sendiri dan Admin SDM aktif terakhir.
+     */
+    public function deactivate(Request $request, User $user): JsonResponse
+    {
+        $user = $this->accounts->deactivate($user, $request->user());
+
+        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil dinonaktifkan.');
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Employee;
 
+use App\Enums\Ability;
 use App\Enums\DependentStatus;
 use App\Enums\EducationLevel;
 use App\Enums\EmploymentStatus;
@@ -10,6 +11,7 @@ use App\Enums\Gender;
 use App\Enums\MaritalStatus;
 use App\Enums\Religion;
 use App\Models\Employee;
+use App\Support\ImportantEmployeeFields;
 use App\Support\UploadRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -149,8 +151,29 @@ class EmployeeRequest extends FormRequest
                 foreach ($this->familyMemberErrors() as $message) {
                     $errors->add('family_members', $message);
                 }
+
+                foreach ($this->importantFieldErrors() as $field => $message) {
+                    $errors->add($field, $message);
+                }
             },
         ];
+    }
+
+    /**
+     * Akun tanpa ability karyawan.ubah-data-penting (Admin Sub Unit) yang mengubah data penting karyawan:
+     * [isian => pesan]. Lihat App\Support\ImportantEmployeeFields.
+     *
+     * @return array<string, string>
+     */
+    private function importantFieldErrors(): array
+    {
+        /** @var Employee|null $employee */
+        $employee = $this->route('employee');
+        if ($employee === null || $this->user()?->hasAbility(Ability::EmployeeEditImportant) !== false) {
+            return [];
+        }
+
+        return ImportantEmployeeFields::changeErrors($employee, $this->all());
     }
 
     /**

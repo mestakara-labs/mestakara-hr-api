@@ -4,9 +4,11 @@ namespace Tests\Feature\Schedule;
 
 use App\Models\Employee;
 use App\Models\PositionAssignment;
+use App\Models\SchedulePeriod;
 use App\Models\Shift;
 use App\Models\SubUnit;
 use App\Models\User;
+use App\Models\WorkGroup;
 use App\Models\WorkGroupMember;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -241,5 +243,82 @@ class WorkScheduleTest extends TestCase
 
         $this->postJson("/api/v1/employee-terminations/{$id}/cancel", ['reason' => 'Batal'])->assertOk();
         $this->assertNull($member->fresh()->end_date);
+    }
+
+    // -------------------------------------------------------------------------
+    // Admin Sub Unit: regu & jadwal hanya milik sub unitnya
+    // -------------------------------------------------------------------------
+
+    public function test_sub_unit_admin_only_manages_groups_and_schedules_of_its_sub_unit(): void
+    {
+        $gunungMas = SubUnit::factory()->create(['name' => 'Gunung Mas']);
+        $malabar = SubUnit::factory()->create(['name' => 'Malabar']);
+        foreach ([$this->budi, $this->siti] as $employee) {
+            PositionAssignment::factory()->for($employee)->create(['sub_unit_id' => $gunungMas->id]);
+        }
+        $groupId = $this->postJson('/api/v1/work-groups', $this->groupForm(['sub_unit_id' => $gunungMas->id]))->assertCreated()->json('data.id');
+        $period = $this->postJson('/api/v1/schedule-periods', ['group_id' => $groupId, 'month' => $this->currentMonth()])->assertCreated()->json('data');
+        $cellId = $period['entries'][0]['id'];
+
+        // Admin Gunung Mas: melihat & mengelola regu dan jadwalnya.
+        Sanctum::actingAs(User::factory()->subUnitAdmin($gunungMas)->create());
+        $this->getJson('/api/v1/work-groups')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/schedule-periods')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson("/api/v1/schedule-periods/{$period['id']}")->assertOk();
+        $this->putJson("/api/v1/schedules/{$cellId}", ['shift_id' => '', 'reason' => ''])->assertOk();
+
+        // Admin Malabar: tidak melihat, dan alamat langsung dijawab 403.
+        Sanctum::actingAs(User::factory()->subUnitAdmin($malabar)->create());
+        $this->getJson('/api/v1/work-groups')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/schedule-periods')->assertOk()->assertJsonCount(0, 'data');
+        foreach ([
+            ['getJson', "/api/v1/work-groups/{$groupId}", []],
+            ['getJson', "/api/v1/work-groups/{$groupId}/members", []],
+            ['getJson', "/api/v1/schedule-periods/{$period['id']}", []],
+            ['postJson', "/api/v1/schedule-periods/{$period['id']}/publish", []],
+            ['putJson', "/api/v1/schedules/{$cellId}", []],
+            ['getJson', "/api/v1/schedules/{$cellId}/changes", []],
+            ['postJson', '/api/v1/schedule-periods', ['group_id' => $groupId, 'month' => Carbon::today()->addMonth()->format('Y-m')]],
+        ] as [$method, $url, $body]) {
+            $this->{$method}($url, $body)->assertForbidden();
+        }
+
+        // Regu baru wajib di sub unitnya sendiri, dengan anggota karyawan sub unitnya.
+        $this->postJson('/api/v1/work-groups', $this->groupForm(['name' => 'Regu Lain', 'sub_unit_id' => $gunungMas->id, 'members' => []]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.sub_unit_id.0', 'Admin Sub Unit hanya dapat memakai sub unitnya sendiri');
+        $this->postJson('/api/v1/work-groups', $this->groupForm(['name' => 'Regu Malabar', 'sub_unit_id' => $malabar->id, 'leader_employee_id' => $this->budi->id]))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.leader_employee_id.0', 'Ketua regu bukan karyawan sub unit Anda')
+            ->assertJsonPath('errors', fn (array $errors) => ($errors['members.0.employee_id'][0] ?? null) === 'Budi bukan karyawan sub unit Anda');
+    }
+
+    public function test_schedule_keeps_the_sub_unit_it_was_made_in_after_the_group_moves(): void
+    {
+        $gunungMas = SubUnit::factory()->create();
+        $malabar = SubUnit::factory()->create();
+        $groupId = $this->postJson('/api/v1/work-groups', $this->groupForm(['sub_unit_id' => $gunungMas->id]))->json('data.id');
+        $periodId = $this->postJson('/api/v1/schedule-periods', ['group_id' => $groupId, 'month' => $this->currentMonth()])->json('data.id');
+        $this->assertSame($gunungMas->id, SchedulePeriod::find($periodId)->sub_unit_id);
+
+        // Regu dipindah ke Malabar: jadwal lama tetap milik Gunung Mas.
+        WorkGroup::whereKey($groupId)->update(['sub_unit_id' => $malabar->id]);
+        Sanctum::actingAs(User::factory()->subUnitAdmin($gunungMas)->create());
+        $this->getJson("/api/v1/schedule-periods/{$periodId}")->assertOk();
+        Sanctum::actingAs(User::factory()->subUnitAdmin($malabar)->create());
+        $this->getJson("/api/v1/schedule-periods/{$periodId}")->assertForbidden();
+    }
+
+    public function test_migration_backfills_schedule_sub_unit_from_the_group(): void
+    {
+        $subUnit = SubUnit::factory()->create();
+        $groupId = $this->postJson('/api/v1/work-groups', $this->groupForm(['sub_unit_id' => $subUnit->id]))->json('data.id');
+        $periodId = $this->postJson('/api/v1/schedule-periods', ['group_id' => $groupId, 'month' => $this->currentMonth()])->json('data.id');
+
+        $migration = require database_path('migrations/2026_11_17_000202_add_sub_unit_to_schedule_periods_table.php');
+        $migration->down();
+        $migration->up();
+
+        $this->assertSame($subUnit->id, SchedulePeriod::find($periodId)->sub_unit_id);
     }
 }

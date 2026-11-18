@@ -8,7 +8,6 @@ use App\Models\AttendanceImportBatch;
 use App\Models\Employee;
 use App\Models\EmployeeWageScheme;
 use App\Models\OvertimeEntry;
-use App\Models\OvertimeEntryChange;
 use App\Models\OvertimeSetting;
 use App\Models\PayrollPeriod;
 use App\Models\User;
@@ -202,10 +201,7 @@ class OvertimeDwTest extends TestCase
         $this->assertTrue(OvertimeEntry::whereKey($other->id)->exists());   // karyawan lain tidak disentuh
 
         $this->assertSame('diganti', $batch->fresh()->status->value);   // semua baris Excel aktif sudah terhapus
-        $this->assertSame(count($payload), OvertimeEntryChange::where('action', 'Rekomendasi sistem')->count());
-        $deleted = OvertimeEntryChange::where('action', 'Dihapus')->get();
-        $this->assertCount(2, $deleted);
-        $this->assertTrue($deleted->every(fn (OvertimeEntryChange $change) => $change->overtime_entry_id === null && $change->reason === 'Diganti rekomendasi sistem'));
+        $this->assertSame(auth()->id(), $aniEntries->firstWhere('source.value', 'rekomendasi_sistem')?->updated_by);
     }
 
     public function test_store_revalidates_dates_overlaps_and_limits(): void
@@ -247,7 +243,7 @@ class OvertimeDwTest extends TestCase
             ->assertJsonPath('errors.period.0', 'Uraian Pekerjaan bawaan Lembur DW belum diisi di Pengaturan Lembur');
 
         PayrollPeriod::create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked]);
-        $message = 'Periode upah Oktober 2026 sudah dikunci. Lembur bulan itu tidak bisa diubah.';
+        $message = 'Periode upah Oktober 2026 sudah dikunci. Absensi & lembur bulan itu tidak bisa diubah.';
         $this->postJson('/api/v1/overtime-dw/recommendations', $payload)->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
         $this->postJson('/api/v1/overtime-dw/recommendations/preview', ['period' => '2026-10'])->assertUnprocessable()->assertJsonPath('errors.period.0', $message);
         $this->getJson('/api/v1/overtime-dw/targets?period=2026-10')->assertOk();

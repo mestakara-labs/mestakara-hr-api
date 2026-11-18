@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use App\Enums\AssignmentPeriod;
+use App\Enums\AssignmentStatus;
+use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -22,12 +24,12 @@ use Illuminate\Support\Facades\DB;
  * Atasan langsung disimpan sebagai PENUGASAN atasan (bukan karyawan), karena satu orang bisa memegang beberapa jabatan.
  */
 #[Fillable([
-    'employee_id', 'position_id', 'sub_unit_id', 'assignment_status', 'start_date', 'end_date',
+    'employee_id', 'position_id', 'sub_unit_id', 'placement_object_id', 'assignment_status', 'start_date', 'end_date',
     'decree_type', 'decree_number', 'decree_date', 'decree_file_id', 'transfer_id', 'notes',
 ])]
 class PositionAssignment extends Model
 {
-    use HasFactory, HasUuids;
+    use Auditable, HasFactory, HasUuids;
 
     protected function casts(): array
     {
@@ -68,11 +70,13 @@ class PositionAssignment extends Model
         return $this->belongsTo(File::class, 'decree_file_id');
     }
 
-    /** Objek penempatan, urut sesuai urutan master Objek Penempatan. */
-    public function placementObjects(): BelongsToMany
+    /**
+     * Objek penempatan (paling banyak satu). Objek KARYAWAN = objek penugasan utamanya (Employee::mainAssignment);
+     * objek di jabatan rangkap tetap tersimpan tetapi tidak dianggap objek karyawan.
+     */
+    public function placementObject(): BelongsTo
     {
-        return $this->belongsToMany(PlacementObject::class, 'assignment_placement_objects', 'assignment_id')
-            ->orderBy('placement_objects.id');
+        return $this->belongsTo(PlacementObject::class);
     }
 
     /** Atasan langsung = penugasan milik atasan. */
@@ -144,5 +148,20 @@ class PositionAssignment extends Model
     public function isActive(): bool
     {
         return $this->period() === AssignmentPeriod::Active;
+    }
+
+    // ---------------------------------------------------------------------
+    // Prioritas jabatan utama
+    // ---------------------------------------------------------------------
+
+    /**
+     * Kunci urutan prioritas: Definitif dulu, lalu level BRM tertinggi (angka terkecil). Makin kecil = makin utama.
+     * Dipakai Employee::assignmentsByPriorityOn() dan pemeriksaan objek penempatan (PlacementRules).
+     *
+     * @return array{0: int, 1: int}
+     */
+    public static function priorityKey(string $assignmentStatus, int $brmLevel): array
+    {
+        return [$assignmentStatus === AssignmentStatus::Definitive->value ? 0 : 1, $brmLevel];
     }
 }

@@ -13,6 +13,7 @@ use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendanceOverview;
 use App\Services\Attendance\AttendancePeriod;
 use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
@@ -20,26 +21,33 @@ use Illuminate\Validation\ValidationException;
 /**
  * Absensi SATU karyawan.
  *
- *   GET /employees/{id}/attendance?period=YYYY-MM   setiap tanggal periode, lembur, dan jejak perubahan
- *   PUT /employees/{id}/attendance                   KOREKSI MANUAL satu tanggal { date, status_code|null, reason }
+ *   GET /employees/{id}/attendance?period=YYYY-MM   setiap tanggal periode dan lembur (data terakhir, tanpa riwayat)
+ *   PUT /employees/{id}/attendance                   KOREKSI MANUAL satu tanggal { date, status_code|null }
  *
- * Koreksi manual punya prioritas tertinggi (mengalahkan impor Excel & aplikasi mobile) dan tercatat di jejak.
+ * Admin Sub Unit: hanya tanggal ketika karyawan bertugas di sub unitnya (403 untuk tanggal / karyawan lain).
+ *
+ * Koreksi manual punya prioritas tertinggi (mengalahkan impor Excel & aplikasi mobile).
  */
 class EmployeeAttendanceController extends Controller
 {
     /**
      * Detail absensi karyawan
      */
-    public function show(AttendancePeriodRequest $request, Employee $employee, AttendanceOverview $overview): JsonResponse
+    public function show(AttendancePeriodRequest $request, Employee $employee, AttendanceOverview $overview, SubUnitAccess $access): JsonResponse
     {
-        return ApiResponse::success($overview->employeeDetail($employee, $request->period()), 'Detail absensi karyawan.');
+        $period = $request->period();
+        if (! $access->scopeEmployeesBetween(Employee::query()->whereKey($employee->id), $period->start(), $period->end())->exists()) {
+            SubUnitAccess::deny();
+        }
+
+        return ApiResponse::success($overview->employeeDetail($employee, $period), 'Detail absensi karyawan.');
     }
 
     /**
      * Koreksi manual absensi
      *
      * `status_code: null` = kosongkan tanggal itu. Ditolak 422 kalau karyawan bukan Casual/DW, tidak aktif pada
-     * tanggal itu, atau alasan kosong; 423 kalau periode upahnya dikunci.
+     * tanggal itu, atau periode upahnya dikunci; 403 kalau Admin Sub Unit & tanggal itu bukan milik sub unitnya.
      */
     public function update(
         EmployeeAttendanceRequest $request,
@@ -47,8 +55,10 @@ class EmployeeAttendanceController extends Controller
         AttendanceDayService $dayService,
         AttendanceEmployees $attendanceEmployees,
         AttendanceOverview $overview,
+        SubUnitAccess $access,
     ): JsonResponse {
         $date = $request->validated('date');
+        $access->ensureEmployeeOn($employee, $date);
         $period = new AttendancePeriod(substr($date, 0, 7));
         $period->ensureNotLocked();
 
@@ -58,8 +68,8 @@ class EmployeeAttendanceController extends Controller
 
         $code = $request->validated('status_code');
         $outcome = $code === null
-            ? $dayService->clear($employee->id, $date, AttendanceSource::Manual, $request->validated('reason'))
-            : $dayService->write($employee->id, $date, ['status_code' => $code], AttendanceSource::Manual, $request->validated('reason'));
+            ? $dayService->clear($employee->id, $date, AttendanceSource::Manual)
+            : $dayService->write($employee->id, $date, ['status_code' => $code], AttendanceSource::Manual);
 
         $message = match ($outcome) {
             AttendanceWriteOutcome::Unchanged => 'Tidak ada perubahan.',

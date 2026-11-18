@@ -20,7 +20,7 @@ class ActivationResource extends JsonResource
     public const RELATIONS = [
         'creator', 'canceller', 'documentFile', 'signerAssignment.employee', 'signerAssignment.position',
         'items.employee.educations', 'items.documentFile', 'items.signerAssignment.employee', 'items.signerAssignment.position',
-        'items.position', 'items.subUnit', 'items.placementObjects', 'items.supervisors.employee', 'items.supervisors.position',
+        'items.position', 'items.subUnit', 'items.placementObject', 'items.supervisors.employee', 'items.supervisors.position',
     ];
 
     public function toArray(Request $request): array
@@ -97,8 +97,9 @@ class ActivationResource extends JsonResource
             'assignment_status' => (string) $item->assignment_status,
             'sub_unit_id' => (string) $item->sub_unit_id,
             'sub_unit_name' => $item->subUnit?->name ?? '-',
-            'placement_object_ids' => $item->placementObjects->pluck('id'),
-            'placement_object_names' => $item->placementObjects->pluck('name'),
+            /** "" = tanpa objek. */
+            'placement_object_id' => (string) $item->placement_object_id,
+            'placement_object_name' => $item->placementObject?->name,
             'supervisors' => $item->supervisors->map(fn (PositionAssignment $supervisor) => AssignmentResource::supervisorSummary($supervisor)),
             'end_date' => $item->assignment_end_date?->toDateString(),
         ];

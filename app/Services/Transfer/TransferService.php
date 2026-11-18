@@ -249,13 +249,13 @@ class TransferService
                 'position_id' => ExistingIds::first(Position::class, $row['position_id']),
                 'assignment_status' => $row['assignment_status'] ?: null,
                 'sub_unit_id' => ExistingIds::first(SubUnit::class, $row['sub_unit_id']),
+                'placement_object_id' => ExistingIds::first(PlacementObject::class, $row['placement_object_id']),
                 'end_date' => $row['end_date'] ?: null,
                 'notes' => $row['notes'] ?: null,
                 'restore_subordinates' => $row['restore_subordinates'],
                 'new_assignment_id' => null,
             ])->save();
 
-            $item->placementObjects()->sync(ExistingIds::of(PlacementObject::class, $row['placement_object_ids']));
             $item->supervisors()->sync(ExistingIds::of(PositionAssignment::class, $row['supervisor_assignment_ids']));
             $keptIds[] = $item->id;
         }

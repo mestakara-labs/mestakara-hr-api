@@ -201,7 +201,7 @@ class ActivationService
      */
     private function apply(EmployeeActivation $activation): void
     {
-        $activation->load(['items.employee.user', 'items.placementObjects', 'items.supervisors']);
+        $activation->load(['items.employee.user', 'items.supervisors']);
 
         foreach ($activation->items as $item) {
             $wasInactive = $item->employee->active_status === EmployeeActiveStatus::Inactive->value;
@@ -216,13 +216,13 @@ class ActivationService
                     'employee_id' => $item->employee_id,
                     'position_id' => $item->position_id,
                     'sub_unit_id' => $item->sub_unit_id,
+                    'placement_object_id' => $item->placement_object_id,
                     'assignment_status' => $item->assignment_status,
                     'start_date' => $item->effective_date,
                     'end_date' => $item->assignment_end_date,
                     'notes' => "{$item->type} (Penambahan Karyawan)",
                     ...$this->decreeColumns($document),
                 ]);
-                $assignment->placementObjects()->sync($item->placementObjects->pluck('id'));
                 $assignment->supervisors()->sync($item->supervisors->pluck('id'));
                 $item->new_assignment_id = $assignment->id;
             }
@@ -257,6 +257,7 @@ class ActivationService
                 'position_id' => $hasPlacement ? ExistingIds::first(Position::class, $row['position_id']) : null,
                 'assignment_status' => $hasPlacement ? ($row['assignment_status'] ?: null) : null,
                 'sub_unit_id' => $hasPlacement ? ExistingIds::first(SubUnit::class, $row['sub_unit_id']) : null,
+                'placement_object_id' => $hasPlacement ? ExistingIds::first(PlacementObject::class, $row['placement_object_id']) : null,
                 'assignment_end_date' => $hasPlacement ? ($row['end_date'] ?: null) : null,
                 'new_assignment_id' => null,
             ]);
@@ -269,7 +270,6 @@ class ActivationService
             }
             $item->save();
 
-            $item->placementObjects()->sync($hasPlacement ? ExistingIds::of(PlacementObject::class, $row['placement_object_ids']) : []);
             $item->supervisors()->sync($hasPlacement ? ExistingIds::of(PositionAssignment::class, $row['supervisor_assignment_ids']) : []);
             $keptIds[] = $item->id;
         }

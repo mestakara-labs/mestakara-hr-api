@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Services\Audit\AuditLogger;
 use Illuminate\Database\Seeder;
 
 /**
@@ -16,10 +17,12 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call([
-            UserSeeder::class,
+        // Data awal bukan perubahan pengguna, jadi tidak dicatat di log audit.
+        AuditLogger::withoutAuditing(fn () => $this->call([
             OrganizationSeeder::class,
             SubUnitSeeder::class,
+            // Setelah SubUnitSeeder: akun Admin Sub Unit butuh sub unit.
+            UserSeeder::class,
             PlacementObjectSeeder::class,
             EmployeeSeeder::class,
             PositionAssignmentSeeder::class,
@@ -30,6 +33,6 @@ class DatabaseSeeder extends Seeder
             OvertimeSettingSeeder::class,
             SignatureSettingSeeder::class,
             WageSchemeSeeder::class,
-        ]);
+        ]));
     }
 }

@@ -36,7 +36,7 @@ trait DashboardTestHelpers
             'name' => 'Tea Bridge',
             'category_id' => PlacementCategory::factory()->create(['name' => 'Wisata'])->id,
         ]);
-        $this->ani->assignments()->first()->placementObjects()->attach($this->teaBridge->id);
+        $this->ani->assignments()->first()->update(['placement_object_id' => $this->teaBridge->id]);
     }
 
     /** Data satu widget. */

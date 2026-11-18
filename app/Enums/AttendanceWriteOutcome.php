@@ -4,7 +4,7 @@ namespace App\Enums;
 
 /**
  * Hasil menulis satu hari absensi lewat AttendanceDayService.
- * Dibuat, Diubah, & Dihapus juga disimpan sebagai jenis jejak (attendance_day_changes.action).
+ * Riwayat perubahan tidak disimpan; nilai ini hanya hasil satu penulisan (lihat AttendanceDayService).
  */
 enum AttendanceWriteOutcome: string
 {

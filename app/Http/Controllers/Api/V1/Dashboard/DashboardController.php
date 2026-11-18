@@ -13,6 +13,7 @@ use App\Models\PlacementObject;
 use App\Models\SubUnit;
 use App\Services\Dashboard\DashboardWidgets;
 use App\Services\Dashboard\Dimensions;
+use App\Services\Dashboard\MobileDashboard;
 use App\Support\ApiResponse;
 use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +35,7 @@ class DashboardController extends Controller
     /**
      * Semua widget dashboard
      */
-    public function index(DashboardRequest $request, DashboardWidgets $widgets): JsonResponse
+    public function index(DashboardRequest $request, DashboardWidgets $widgets, MobileDashboard $mobile): JsonResponse
     {
         $period = $request->period();
 
@@ -43,6 +44,8 @@ class DashboardController extends Controller
             'to' => $period->to->toDateString(),
             'period_label' => $period->label(),
             'widgets' => array_values($widgets->all($period)),
+            /** Aplikasi mobile, bulan berjalan (lihat App\Services\Dashboard\MobileDashboard). */
+            'mobile' => $mobile->summary($request->user()),
         ], 'Dashboard.');
     }
 

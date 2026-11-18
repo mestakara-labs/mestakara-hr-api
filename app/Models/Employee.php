@@ -98,6 +98,12 @@ class Employee extends Model
         return $this->hasOne(LegacyAssignment::class);
     }
 
+    /** Keanggotaan regu kerja (aktif maupun riwayat). */
+    public function workGroupMemberships(): HasMany
+    {
+        return $this->hasMany(WorkGroupMember::class);
+    }
+
     /** Akun login milik karyawan ini (kalau ada). */
     public function user(): HasOne
     {

@@ -34,8 +34,13 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeExportController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
 use App\Http\Controllers\Api\V1\Location\AttendanceLocationController;
+use App\Http\Controllers\Api\V1\Mobile\MobileApprovalController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAttendanceController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAuthController;
+use App\Http\Controllers\Api\V1\Mobile\MobileLeaveController;
+use App\Http\Controllers\Api\V1\Mobile\MobileOrganizationController;
+use App\Http\Controllers\Api\V1\Mobile\MobileOvertimeController;
+use App\Http\Controllers\Api\V1\Mobile\MobilePayslipController;
 use App\Http\Controllers\Api\V1\Mobile\MobileProfileController;
 use App\Http\Controllers\Api\V1\MobileAccount\MobileAccountController;
 use App\Http\Controllers\Api\V1\Organization\DivisionController;
@@ -63,6 +68,11 @@ use App\Http\Controllers\Api\V1\Schedule\SchedulePeriodController;
 use App\Http\Controllers\Api\V1\Schedule\ShiftController;
 use App\Http\Controllers\Api\V1\Schedule\WorkGroupController;
 use App\Http\Controllers\Api\V1\Schedule\WorkPatternController;
+use App\Http\Controllers\Api\V1\SelfService\LeaveRecapController;
+use App\Http\Controllers\Api\V1\SelfService\LeaveTypeController;
+use App\Http\Controllers\Api\V1\SelfService\PayslipController;
+use App\Http\Controllers\Api\V1\SelfService\SelfServiceRequestController;
+use App\Http\Controllers\Api\V1\SelfService\SelfServiceSettingController;
 use App\Http\Controllers\Api\V1\Termination\EmployeeTerminationController;
 use App\Http\Controllers\Api\V1\Transfer\TransferController;
 use App\Http\Controllers\Api\V1\Transfer\TransferDocumentController;
@@ -322,10 +332,34 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/wellbeing/summary', [WellbeingController::class, 'summary']);
         Route::get('/wellbeing/notes', [WellbeingController::class, 'index']);
         Route::get('/wellbeing/notes/{note}', [WellbeingController::class, 'show']);
-        Route::patch('/wellbeing/notes/{note}', [WellbeingController::class, 'update']);
+        // PUT dan PATCH sama (klien HTTP web tidak punya PATCH).
+        Route::match(['put', 'patch'], '/wellbeing/notes/{note}', [WellbeingController::class, 'update']);
     });
 
-    // @mobile-web-routes (Bagian E s.d. F ditambahkan di bawah)
+    // --- Layanan mandiri: Jenis Izin & Cuti, Aturan Pengajuan, Rekap Izin & Cuti, Slip Upah di Aplikasi ----
+    Route::middleware('can:layanan-mandiri.atur')->group(function () {
+        Route::apiResource('leave-types', LeaveTypeController::class)->except('show');
+        Route::get('/self-service-settings', [SelfServiceSettingController::class, 'show']);
+        Route::put('/self-service-settings', [SelfServiceSettingController::class, 'update']);
+        Route::get('/leave-recap', LeaveRecapController::class);
+        Route::get('/payslips', [PayslipController::class, 'index']);
+        Route::get('/payslips/summary', [PayslipController::class, 'summary']);
+        Route::get('/payslips/{period}/{employee}', [PayslipController::class, 'show']);
+        Route::post('/payslips/{period}/publish', [PayslipController::class, 'publish']);
+        Route::post('/payslips/{period}/notify', [PayslipController::class, 'notify']);
+    });
+
+    // --- Verifikasi Pengajuan (izin, cuti, lembur, dinas luar yang sudah disetujui atasan) -------
+    // /summary & /verify-bulk didaftarkan SEBELUM /{id}.
+    Route::middleware('can:pengajuan.verifikasi')->group(function () {
+        Route::get('/self-service-requests', [SelfServiceRequestController::class, 'index']);
+        Route::get('/self-service-requests/summary', [SelfServiceRequestController::class, 'summary']);
+        Route::post('/self-service-requests/verify-bulk', [SelfServiceRequestController::class, 'verifyBulk']);
+        Route::get('/self-service-requests/{selfServiceRequest}', [SelfServiceRequestController::class, 'show']);
+        Route::get('/self-service-requests/{selfServiceRequest}/attachments/{file}', [SelfServiceRequestController::class, 'attachment']);
+        Route::post('/self-service-requests/{selfServiceRequest}/verify', [SelfServiceRequestController::class, 'verify']);
+        Route::post('/self-service-requests/{selfServiceRequest}/reject', [SelfServiceRequestController::class, 'reject']);
+    });
 
 });
 
@@ -362,6 +396,29 @@ Route::prefix('mobile')->group(function () {
         Route::post('/subordinate-attendance-events', [MobileAttendanceController::class, 'storeForSubordinates']);
         Route::get('/subordinate-attendance-events', [MobileAttendanceController::class, 'recordedForSubordinates']);
 
-        // @mobile-app-routes
+        // Notifikasi
+        Route::get('/notifications', [MobileOrganizationController::class, 'notifications']);
+        Route::post('/notifications/read', [MobileOrganizationController::class, 'readNotifications']);
+
+        // Layanan mandiri (tahap 2): izin & cuti, lembur, slip upah, kelompok kerja, riwayat jabatan
+        Route::get('/leave-summary', [MobileLeaveController::class, 'summary']);
+        Route::get('/leave-types', [MobileLeaveController::class, 'types']);
+        Route::get('/leave-requests', [MobileLeaveController::class, 'index']);
+        Route::post('/leave-requests', [MobileLeaveController::class, 'store']);
+        Route::post('/leave-requests/{id}/cancel', [MobileLeaveController::class, 'cancel']);
+        Route::get('/leave-substitutes', [MobileLeaveController::class, 'substitutes']);
+        Route::get('/overtimes', [MobileOvertimeController::class, 'index']);
+        Route::post('/overtimes', [MobileOvertimeController::class, 'store']);
+        Route::get('/payslips', [MobilePayslipController::class, 'index']);
+        Route::get('/payslips/{period}', [MobilePayslipController::class, 'show']);
+        Route::get('/payslips/{period}/pdf', [MobilePayslipController::class, 'pdf']);
+        Route::get('/work-group', [MobileOrganizationController::class, 'workGroup']);
+        Route::get('/assignment-history', [MobileOrganizationController::class, 'assignmentHistory']);
+
+        // Persetujuan atasan (tahap 2)
+        Route::get('/approvals', [MobileApprovalController::class, 'index']);
+        Route::get('/approvals/{id}', [MobileApprovalController::class, 'show']);
+        Route::post('/approvals/{id}/decision', [MobileApprovalController::class, 'decide']);
+        Route::get('/approvals/{id}/attachments/{file}', [MobileApprovalController::class, 'attachment']);
     });
 });

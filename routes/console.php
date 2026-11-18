@@ -16,6 +16,7 @@
 use App\Services\EmployeeStatusService;
 use App\Services\Payroll\PdfRenderer;
 use App\Services\Schedule\SchedulePeriodService;
+use App\Services\SelfService\SelfServiceService;
 use App\Services\Wellbeing\WellbeingService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -113,3 +114,14 @@ Artisan::command('hr:anonymize-wellbeing-notes', function (WellbeingService $wel
 })->purpose('Anonimkan curhat yang berumur lebih dari 1 tahun');
 
 Schedule::command('hr:anonymize-wellbeing-notes')->dailyAt('01:30')->withoutOverlapping();
+
+/*
+ * Pengingat atasan: pengajuan layanan mandiri yang belum diputuskan setelah n hari (Aturan Pengajuan,
+ * supervisor_reminder_days) dikirimi notifikasi aplikasi, satu kali per pengajuan.
+ */
+Artisan::command('hr:remind-supervisors', function (SelfServiceService $selfService) {
+    $count = $selfService->remindSupervisors();
+    $this->info("{$count} pengingat dikirim ke atasan.");
+})->purpose('Ingatkan atasan yang belum memutuskan pengajuan layanan mandiri');
+
+Schedule::command('hr:remind-supervisors')->dailyAt('07:00')->withoutOverlapping();

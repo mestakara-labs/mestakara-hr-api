@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * POTRET satu baris daftar upah saat periode dikunci (tabel payroll_snapshot_rows). Kolomnya sama dengan
@@ -16,4 +17,9 @@ class PayrollSnapshotRow extends Model
     public const UPDATED_AT = null;
 
     protected $guarded = [];
+
+    public function employee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class);
+    }
 }

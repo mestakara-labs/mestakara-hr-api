@@ -34,7 +34,7 @@ trait MobileTestHelpers
         array $attributes = [],
         array $assignment = [],
     ): Employee {
-        $employee = Employee::factory()->create([
+        $employee = Employee::factory()->active()->create([
             'employment_status' => $status,
             'active_status' => EmployeeActiveStatus::Active->value,
             ...$attributes,

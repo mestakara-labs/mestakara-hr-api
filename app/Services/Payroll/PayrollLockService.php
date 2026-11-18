@@ -15,6 +15,7 @@ use App\Models\PayrollSnapshotRow;
 use App\Models\PayrollSnapshotSigner;
 use App\Services\Attendance\AttendancePeriod;
 use App\Services\Audit\AuditLogger;
+use App\Services\SelfService\PayslipService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -62,6 +63,9 @@ class PayrollLockService
                 ['status' => PayrollPeriodStatus::Locked, 'locked_at' => $now, 'locked_by' => auth()->id()],
             );
             $this->log($period, PayrollLockAction::Lock, null);
+
+            // Slip upah di aplikasi mobile terbit otomatis (Aturan Pengajuan: payslip_auto_publish).
+            app(PayslipService::class)->publish($period->period);
         });
     }
 
@@ -74,6 +78,8 @@ class PayrollLockService
         DB::transaction(function () use ($period, $reason) {
             PayrollSnapshotRow::query()->where('period', $period->period)->delete();
             PayrollSnapshotSigner::query()->where('period', $period->period)->delete();
+            // Periode kembali draf: slip di aplikasi ditarik (periode draf tidak pernah tampil).
+            app(PayslipService::class)->unpublish($period->period);
             PayrollPeriod::query()->where('period', $period->period)->update([
                 'status' => PayrollPeriodStatus::Draft, 'locked_at' => null, 'locked_by' => null,
             ]);

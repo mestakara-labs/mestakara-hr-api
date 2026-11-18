@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Schedule;
 
 use App\Enums\AssignmentPeriod;
+use App\Models\AttendanceLocation;
 use App\Models\WorkGroup;
 use App\Models\WorkGroupMember;
 use App\Services\Schedule\Rotation;
@@ -19,7 +20,7 @@ use Illuminate\Support\Carbon;
 class WorkGroupResource extends JsonResource
 {
     public const RELATIONS = [
-        'subUnit', 'placementObject', 'workPattern.slots.days', 'leader', 'members.employee', 'members.startSlot',
+        'subUnit', 'placementObject', 'workPattern.slots.days', 'leader', 'members.employee', 'members.startSlot', 'locations',
     ];
 
     public function toArray(Request $request): array
@@ -48,6 +49,8 @@ class WorkGroupResource extends JsonResource
             /** Jumlah anggota Aktif + Akan Datang. */
             'active_member_count' => $members->where('period', '!=', AssignmentPeriod::Finished->value)->count(),
             'slot_count' => $this->workPattern->slots->count(),
+            /** Lokasi absen regu untuk aplikasi mobile (urut nama). */
+            'locations' => $this->locations->sortBy('name')->map(fn (AttendanceLocation $location) => $location->summary())->values(),
         ];
     }
 

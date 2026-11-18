@@ -2,16 +2,26 @@
 
 namespace App\Http\Controllers\Api\V1\Schedule;
 
+use App\Enums\AttendanceMode;
+use App\Enums\AuditAction;
+use App\Enums\AuditEntity;
+use App\Enums\EmploymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Schedule\WorkGroupRequest;
 use App\Http\Resources\Schedule\WorkGroupResource;
+use App\Models\AttendanceEvent;
+use App\Models\Employee;
+use App\Models\User;
 use App\Models\WorkGroup;
 use App\Models\WorkGroupMember;
+use App\Services\Audit\AuditLogger;
 use App\Services\Schedule\Rotation;
 use App\Support\ApiResponse;
+use App\Support\LocalTime;
 use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -187,6 +197,7 @@ class WorkGroupController extends Controller
     {
         return DB::transaction(function () use ($group, $request) {
             $group->fill($request->groupData())->save();
+            $this->syncLocations($group, $request->locationIds());
 
             foreach ($request->input('members', []) as $member) {
                 $group->members()->create([
@@ -198,6 +209,65 @@ class WorkGroupController extends Controller
 
             return $group;
         });
+    }
+
+    /**
+     * Statistik aplikasi mobile regu
+     *
+     * Absen mobile anggota regu pada bulan itu (bawaan bulan berjalan), absen di luar area, dan akun anggota.
+     */
+    public function mobileStats(Request $request, WorkGroup $workGroup): JsonResponse
+    {
+        $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
+        $month = Carbon::parse(($request->input('month') ?? LocalTime::today()->format('Y-m')).'-01');
+        $from = $month->toDateString();
+        $to = $month->copy()->endOfMonth()->toDateString();
+
+        $memberIds = $workGroup->members()
+            ->whereDate('start_date', '<=', $to)
+            ->where(fn ($query) => $query->whereNull('end_date')->orWhereDate('end_date', '>=', $from))
+            ->distinct()
+            ->pluck('employee_id');
+        $events = fn () => AttendanceEvent::query()
+            ->whereIn('employee_id', $memberIds)
+            ->where('status', AttendanceEvent::STATUS_ACCEPTED)
+            ->whereBetween('work_date', [$from, $to]);
+        $selfRegular = fn () => $events()->whereNull('recorded_by')->where('attendance_mode', AttendanceMode::Regular->value);
+        $selfCount = $selfRegular()->count();
+        $outside = $selfRegular()->where('is_valid', false)->count();
+
+        return ApiResponse::success([
+            'month' => $month->format('Y-m'),
+            'events_count' => $events()->count(),
+            'outside_area_count' => $outside,
+            'outside_area_rate' => $selfCount === 0 ? 0.0 : round($outside / $selfCount * 100, 1),
+            'casual_members' => Employee::query()->whereKey($memberIds)->where('employment_status', EmploymentStatus::Casual->value)->count(),
+            'members_total' => $memberIds->count(),
+            'members_with_account' => User::query()->whereIn('employee_id', $memberIds)->where('is_active', true)->count(),
+        ], 'Statistik aplikasi mobile regu.');
+    }
+
+    /**
+     * Pasang lokasi absen regu (null = tidak diubah). Tabel penghubung tidak memicu log otomatis, jadi dicatat manual.
+     *
+     * @param  list<string>|null  $locationIds
+     */
+    private function syncLocations(WorkGroup $group, ?array $locationIds): void
+    {
+        if ($locationIds === null) {
+            return;
+        }
+
+        $before = $group->locations()->orderBy('name')->pluck('name')->implode(', ');
+        $changes = $group->locations()->sync($locationIds);
+        if ($changes['attached'] === [] && $changes['detached'] === []) {
+            return;
+        }
+
+        $after = $group->locations()->orderBy('name')->pluck('name')->implode(', ');
+        AuditLogger::record(AuditAction::Updated, AuditEntity::WorkGroup, $group->id, $group->name, [
+            AuditLogger::change('lokasi_absen', $before ?: null, $after ?: null),
+        ]);
     }
 
     /** ", dengan 3 anggota baru" atau "" kalau tidak ada anggota baru. */

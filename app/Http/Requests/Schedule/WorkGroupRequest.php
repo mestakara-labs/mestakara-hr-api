@@ -4,6 +4,7 @@ namespace App\Http\Requests\Schedule;
 
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\RotationMode;
+use App\Models\AttendanceLocation;
 use App\Models\Employee;
 use App\Models\PlacementObject;
 use App\Models\SubUnit;
@@ -56,6 +57,9 @@ class WorkGroupRequest extends FormRequest
             'members' => ['present', 'array'],
             /** Tanggal bergabung anggota baru. */
             'members_start_date' => ['nullable', 'string'],
+            /** Lokasi absen regu (aplikasi mobile). Tidak dikirim = lokasi tidak diubah; [] = kosongkan. */
+            'location_ids' => ['sometimes', 'array'],
+            'location_ids.*' => ['string'],
         ];
     }
 
@@ -68,7 +72,7 @@ class WorkGroupRequest extends FormRequest
     {
         return [
             function (Validator $validator) {
-                foreach ([...$this->groupErrors(), ...$this->newMemberErrors()] as $field => $message) {
+                foreach ([...$this->groupErrors(), ...$this->newMemberErrors(), ...$this->locationErrors()] as $field => $message) {
                     $validator->errors()->add($field, $message);
                 }
             },
@@ -103,6 +107,45 @@ class WorkGroupRequest extends FormRequest
             'anchor_date' => $this->input('anchor_date'),
             'description' => $this->input('description') ?: null,
         ];
+    }
+
+    /**
+     * Lokasi absen yang dipilih (null = tidak dikirim, lokasi regu tidak diubah).
+     *
+     * @return list<string>|null
+     */
+    public function locationIds(): ?array
+    {
+        return $this->has('location_ids') ? array_values(array_unique(array_filter((array) $this->input('location_ids'), 'is_string'))) : null;
+    }
+
+    /**
+     * Lokasi harus ada. Admin Sub Unit hanya boleh MENAMBAH lokasi yang aktif (lokasi nonaktif yang sudah terpasang
+     * boleh tetap dipertahankan).
+     *
+     * @return array<string, string>
+     */
+    private function locationErrors(): array
+    {
+        $ids = $this->locationIds();
+        if ($ids === null || $ids === []) {
+            return [];
+        }
+
+        $locations = AttendanceLocation::query()->whereKey($ids)->get()->keyBy('id');
+        if ($locations->count() !== count($ids)) {
+            return ['location_ids' => 'Lokasi absen tidak ditemukan'];
+        }
+
+        $attached = $this->currentGroup()?->locations()->pluck('attendance_locations.id')->all() ?? [];
+        if ($this->access()->isLimited()) {
+            $inactive = $locations->reject(fn (AttendanceLocation $location) => $location->is_active || in_array($location->id, $attached, true));
+            if ($inactive->isNotEmpty()) {
+                return ['location_ids' => 'Lokasi "'.$inactive->first()->name.'" nonaktif dan tidak dapat dipilih'];
+            }
+        }
+
+        return [];
     }
 
     /** Pemeriksaan isian regu. */

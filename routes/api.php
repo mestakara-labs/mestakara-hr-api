@@ -32,6 +32,7 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeExportController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
+use App\Http\Controllers\Api\V1\Location\AttendanceLocationController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAuthController;
 use App\Http\Controllers\Api\V1\MobileAccount\MobileAccountController;
 use App\Http\Controllers\Api\V1\Organization\DivisionController;
@@ -293,7 +294,18 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/mobile-accounts/{user}/revoke-tokens', [MobileAccountController::class, 'revokeTokens']);
     });
 
-    // @mobile-web-routes (Bagian B s.d. F ditambahkan di bawah)
+    // --- Lokasi Absen (aplikasi mobile) ------------------------------------------------------
+    // Daftar boleh dibaca pemilik regu.kelola (untuk memilih lokasi regu); mengelola butuh lokasi-absen.kelola.
+    Route::get('/attendance-locations', [AttendanceLocationController::class, 'index'])->middleware('can:regu.kelola');
+    Route::middleware('can:lokasi-absen.kelola')->group(function () {
+        Route::get('/attendance-locations/summary', [AttendanceLocationController::class, 'summary']);
+        Route::post('/attendance-locations', [AttendanceLocationController::class, 'store']);
+        Route::put('/attendance-locations/{attendance_location}', [AttendanceLocationController::class, 'update']);
+        Route::delete('/attendance-locations/{attendance_location}', [AttendanceLocationController::class, 'destroy']);
+    });
+    Route::get('/work-groups/{work_group}/mobile-stats', [WorkGroupController::class, 'mobileStats'])->middleware(['can:regu.kelola', 'sub-unit']);
+
+    // @mobile-web-routes (Bagian C s.d. F ditambahkan di bawah)
 
 });
 

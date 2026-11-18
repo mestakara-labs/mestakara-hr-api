@@ -67,6 +67,7 @@ use App\Http\Controllers\Api\V1\Termination\EmployeeTerminationController;
 use App\Http\Controllers\Api\V1\Transfer\TransferController;
 use App\Http\Controllers\Api\V1\Transfer\TransferDocumentController;
 use App\Http\Controllers\Api\V1\Transfer\TransferStatusController;
+use App\Http\Controllers\Api\V1\Wellbeing\WellbeingController;
 use Illuminate\Support\Facades\Route;
 
 // ---------------------------------------------------------------------------
@@ -316,7 +317,15 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/flagged-attendances/direct-correction', [FlaggedAttendanceController::class, 'directCorrection']);
     });
 
-    // @mobile-web-routes (Bagian D s.d. F ditambahkan di bawah)
+    // --- Mood & Curhat (isi curhat hanya Admin SDM) ------------------------------------------
+    Route::middleware('can:mood.lihat')->group(function () {
+        Route::get('/wellbeing/summary', [WellbeingController::class, 'summary']);
+        Route::get('/wellbeing/notes', [WellbeingController::class, 'index']);
+        Route::get('/wellbeing/notes/{note}', [WellbeingController::class, 'show']);
+        Route::patch('/wellbeing/notes/{note}', [WellbeingController::class, 'update']);
+    });
+
+    // @mobile-web-routes (Bagian E s.d. F ditambahkan di bawah)
 
 });
 

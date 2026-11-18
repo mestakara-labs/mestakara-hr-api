@@ -16,6 +16,7 @@
 use App\Services\EmployeeStatusService;
 use App\Services\Payroll\PdfRenderer;
 use App\Services\Schedule\SchedulePeriodService;
+use App\Services\Wellbeing\WellbeingService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -101,3 +102,14 @@ Artisan::command('hr:placement-migration-report {--output= : File CSV tujuan (ko
 
     return 0;
 })->purpose('Cetak laporan CSV objek penempatan yang dibuang saat pindah ke satu objek per karyawan');
+
+/*
+ * Anonimkan curhat (Mood & Curhat) yang berumur lebih dari 1 tahun: tautan ke karyawan, absen, dan penanggung jawab
+ * dihapus; isi tetap disimpan untuk statistik (keputusan pemilik 18 Nov 2026).
+ */
+Artisan::command('hr:anonymize-wellbeing-notes', function (WellbeingService $wellbeing) {
+    $count = $wellbeing->anonymizeExpired();
+    $this->info("{$count} curhat dianonimkan.");
+})->purpose('Anonimkan curhat yang berumur lebih dari 1 tahun');
+
+Schedule::command('hr:anonymize-wellbeing-notes')->dailyAt('01:30')->withoutOverlapping();

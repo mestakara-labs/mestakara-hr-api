@@ -48,6 +48,7 @@ class UserAccountTest extends TestCase
         $this->assertSame([
             'dashboard.lihat', 'analitik.lihat', 'karyawan.lihat', 'karyawan.ubah-data-diri', 'absensi.kelola',
             'lembur.kelola', 'jadwal.kelola', 'regu.kelola', 'master.lihat',
+            'akun-mobile.lihat', 'akun-mobile.bantu', 'absen-bertanda.tinjau',
         ], $response->json('data.abilities'));
     }
 

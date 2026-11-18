@@ -22,11 +22,17 @@ class RouteAbilityTest extends TestCase
     /** Route yang boleh dipakai semua akun login tanpa ability khusus. */
     private const OPEN_ROUTES = ['api/v1/login', 'api/v1/logout', 'api/v1/me'];
 
+    /** Route aplikasi mobile tanpa token. */
+    private const MOBILE_OPEN_ROUTES = ['api/v1/mobile/login', 'api/v1/mobile/refresh'];
+
     public function test_every_api_route_requires_a_known_ability(): void
     {
         $abilities = array_map(fn (Ability $ability) => "can:{$ability->value}", Ability::cases());
         $unguarded = collect(Router::getRoutes()->getRoutes())
             ->filter(fn (Route $route) => str_starts_with($route->uri(), 'api/v1/') && ! in_array($route->uri(), self::OPEN_ROUTES, true))
+            // API aplikasi mobile dijaga middleware "mobile" (token aplikasi), bukan ability web.
+            ->reject(fn (Route $route) => str_starts_with($route->uri(), 'api/v1/mobile/')
+                && (in_array('mobile', $route->gatherMiddleware(), true) || in_array($route->uri(), self::MOBILE_OPEN_ROUTES, true)))
             ->reject(fn (Route $route) => array_intersect($route->gatherMiddleware(), $abilities) !== [])
             ->map(fn (Route $route) => implode('|', $route->methods()).' '.$route->uri())
             ->values()

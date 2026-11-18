@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Auth;
 use App\Enums\AuditAction;
 use App\Enums\AuditEntity;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureWebAccess;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Resources\Auth\UserResource;
 use App\Models\User;
@@ -28,7 +29,7 @@ class AuthController extends Controller
     /**
      * Login
      *
-     * Masuk dengan NIK atau email + kata sandi. Simpan `data.token` dan kirim di header
+     * Masuk dengan email, NIK, No. Registrasi, atau username + kata sandi. Akun tanpa peran (hanya aplikasi mobile) ditolak 403. Simpan `data.token` dan kirim di header
      * `Authorization: Bearer <token>` untuk semua endpoint lain. Token berlaku 8 jam.
      */
     public function login(LoginRequest $request): JsonResponse
@@ -42,6 +43,11 @@ class AuthController extends Controller
 
         if (! $user->is_active) {
             return ApiResponse::error('Akun ini sudah dinonaktifkan. Hubungi Admin SDM.', 403);
+        }
+
+        // Akun tanpa peran hanya untuk aplikasi mobile.
+        if (! $user->hasWebAccess()) {
+            return ApiResponse::error(EnsureWebAccess::DENIED_MESSAGE, 403);
         }
 
         $user->update(['last_login_at' => now()]);

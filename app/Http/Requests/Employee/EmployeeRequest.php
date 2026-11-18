@@ -12,6 +12,7 @@ use App\Enums\MaritalStatus;
 use App\Enums\Religion;
 use App\Models\Employee;
 use App\Support\ImportantEmployeeFields;
+use App\Support\LoginIdentifiers;
 use App\Support\UploadRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
@@ -155,8 +156,32 @@ class EmployeeRequest extends FormRequest
                 foreach ($this->importantFieldErrors() as $field => $message) {
                     $errors->add($field, $message);
                 }
+
+                foreach ($this->loginIdentifierErrors() as $field => $message) {
+                    if (! $errors->has($field)) {
+                        $errors->add($field, $message);
+                    }
+                }
             },
         ];
+    }
+
+    /**
+     * Email, NIK, dan No. Registrasi disalin ke akun login karyawan, jadi tidak boleh sama dengan pengenal login
+     * akun LAIN (lintas kolom, tanpa membedakan huruf besar/kecil): [isian => pesan].
+     *
+     * @return array<string, string>
+     */
+    private function loginIdentifierErrors(): array
+    {
+        /** @var Employee|null $employee */
+        $employee = $this->route('employee');
+
+        return LoginIdentifiers::conflicts([
+            'email' => $this->filled('email') ? (string) $this->input('email') : null,
+            'nik' => $this->filled('nik') ? (string) $this->input('nik') : null,
+            'registration_number' => $this->filled('registration_number') ? (string) $this->input('registration_number') : null,
+        ], $employee?->user()->value('id'));
     }
 
     /**

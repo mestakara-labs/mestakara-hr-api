@@ -1,7 +1,11 @@
 <?php
 
+use App\Http\Middleware\EnsureMobileSession;
 use App\Http\Middleware\EnsureSubUnitAccess;
+use App\Http\Middleware\EnsureWebAccess;
 use App\Support\ApiResponse;
+use App\Support\Mobile\MobileException;
+use App\Support\Mobile\MobileResponse;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
@@ -23,12 +27,38 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         // "sub-unit": Admin Sub Unit hanya boleh membuka data sub unitnya (lihat App\Http\Middleware\EnsureSubUnitAccess).
-        $middleware->alias(['sub-unit' => EnsureSubUnitAccess::class]);
+        // "web-account": hanya akun berperan & token web (akun tanpa peran = hanya aplikasi mobile, ditolak 403).
+        // "mobile": token aplikasi mobile, akun aktif, perangkat masih terikat (lihat EnsureMobileSession).
+        $middleware->alias([
+            'sub-unit' => EnsureSubUnitAccess::class,
+            'web-account' => EnsureWebAccess::class,
+            'mobile' => EnsureMobileSession::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $isApi = fn (Request $request) => $request->is('api/*') || $request->expectsJson();
 
         $exceptions->shouldRenderJsonWhen($isApi);
+
+        /*
+         * API MOBILE (/api/v1/mobile/*) memakai bentuk error sendiri, sesuai mobile/docs/API-MOBILE.md:
+         * { message, code, data?, errors? }. Didaftarkan paling awal supaya menang dari bentuk web di bawah.
+         */
+        $isMobile = fn (Request $request) => $request->is('api/v1/mobile/*');
+        $exceptions->render(function (Throwable $e, Request $request) use ($isMobile) {
+            if (! $isMobile($request)) {
+                return null;
+            }
+
+            return match (true) {
+                $e instanceof MobileException => MobileResponse::error($e->getStatusCode(), $e->getMessage(), $e->errorCode, $e->data),
+                $e instanceof ValidationException => MobileResponse::error(422, collect($e->errors())->flatten()->first() ?? 'Data yang dikirim belum benar.', 'validation_failed', null, $e->errors()),
+                $e instanceof AuthenticationException => MobileResponse::error(401, 'Sesi tidak berlaku. Silakan login kembali.', 'unauthenticated'),
+                $e instanceof NotFoundHttpException => MobileResponse::error(404, $e->getPrevious() instanceof ModelNotFoundException || $e->getMessage() === '' ? 'Data tidak ditemukan.' : $e->getMessage(), 'not_found'),
+                $e instanceof HttpException => MobileResponse::error($e->getStatusCode(), $e->getMessage() ?: 'Permintaan tidak dapat diproses.', $e->getStatusCode() === 403 ? 'forbidden' : 'error'),
+                default => null,
+            };
+        });
 
         /*
          * Semua error API diubah ke bentuk standar { success, message, data, errors? }

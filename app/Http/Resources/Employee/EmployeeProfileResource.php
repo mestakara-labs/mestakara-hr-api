@@ -10,6 +10,7 @@ use App\Models\EmployeeFamilyMember;
 use App\Models\PositionAssignment;
 use App\Services\EmployeeStatusService;
 use App\Services\FileStorage;
+use App\Services\Mobile\MobileAccountService;
 use App\Support\DataPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -31,6 +32,7 @@ class EmployeeProfileResource extends JsonResource
         'activeAssignments.position.division', 'activeAssignments.subUnit', 'activeAssignments.placementObject.category',
         'activationItems.activation', 'terminationItems.termination',
         'bankAccounts', 'costCenterHistories.costCenter',
+        'user.boundDevice', 'user.lastUnboundDevice',
     ];
 
     /** Relasi tambahan untuk tanggal acuan: semua penugasan (untuk jabatan & penempatan pada tanggal itu). */
@@ -80,6 +82,16 @@ class EmployeeProfileResource extends JsonResource
             'address' => $this->address,
             /** Alamat gambar foto (lewat front end). null kalau belum ada foto. */
             'photo_url' => $this->photoUrl(),
+            /**
+             * Akun karyawan (web & aplikasi mobile). status: active | never_logged_in | awaiting_device | inactive.
+             *
+             * @var array{id: string, status: string, device_name: string|null}|null
+             */
+            'mobile_account' => $this->user === null ? null : [
+                'id' => $this->user->id,
+                'status' => MobileAccountService::statusOf($this->user)->value,
+                'device_name' => $this->user->boundDevice?->name,
+            ],
 
             // --- Pendidikan (urut dari jenjang tertinggi) ---
             'educations' => array_map(fn (EmployeeEducation $education) => $this->education($education), $this->educationsFromHighest()),

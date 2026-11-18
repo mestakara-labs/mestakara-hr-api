@@ -2,9 +2,12 @@
 
 namespace App\Services\Account;
 
+use App\Enums\AccountEventType;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Models\UserAccountEvent;
+use App\Services\Mobile\MobileTokenService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,9 +19,21 @@ use Illuminate\Validation\ValidationException;
  */
 class UserAccountService
 {
-    /** @param  array<string, mixed>  $data  hasil UserRequest::accountData() */
-    public function create(array $data): User
+    public function __construct(private MobileTokenService $tokens) {}
+
+    /**
+     * Tambah akun web. Karyawan yang sudah punya akun mobile (tanpa peran): akun itu yang diberi peran.
+     *
+     * @param  array<string, mixed>  $data  hasil UserRequest::accountData()
+     */
+    public function create(array $data, ?User $mobileOnlyAccount = null): User
     {
+        if ($mobileOnlyAccount !== null) {
+            $mobileOnlyAccount->update($data);
+
+            return $mobileOnlyAccount;
+        }
+
         return User::create($data + ['is_active' => true]);
     }
 
@@ -44,6 +59,7 @@ class UserAccountService
         }
 
         $user->update(['is_active' => true, 'deactivated_at' => null]);
+        UserAccountEvent::record($user, AccountEventType::Activated);
 
         return $user;
     }
@@ -56,7 +72,8 @@ class UserAccountService
             $this->ensureAnotherActiveAdminSdm($user, 'is_active', 'Admin SDM aktif terakhir tidak boleh dinonaktifkan');
 
             $user->update(['is_active' => false, 'deactivated_at' => now()]);
-            $user->tokens()->delete();
+            $this->tokens->revokeAll($user);
+            UserAccountEvent::record($user, AccountEventType::Deactivated, actor: $actor);
 
             return $user;
         });

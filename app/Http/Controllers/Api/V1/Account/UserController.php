@@ -33,17 +33,19 @@ class UserController extends Controller
      */
     public function index(): JsonResponse
     {
-        return ApiResponse::success(UserAccountResource::collection(User::with(self::RELATIONS)->orderBy('name')->get()), 'Daftar akun.');
+        // Hanya akun berperan web; akun tanpa peran (hanya aplikasi mobile) dikelola di menu Akun & Perangkat.
+        return ApiResponse::success(UserAccountResource::collection(User::with(self::RELATIONS)->withWebAccess()->orderBy('name')->get()), 'Daftar akun.');
     }
 
     /**
      * Tambah akun
      *
-     * NIK akun disalin dari data karyawan. Admin Sub Unit wajib punya sub_unit_id; Admin SDM tidak.
+     * NIK & No. Registrasi akun disalin dari data karyawan. Admin Sub Unit wajib punya sub_unit_id; Admin SDM tidak.
+     * Karyawan yang sudah punya akun aplikasi mobile: akun yang sama diberi peran (kata sandi boleh dikosongkan).
      */
     public function store(UserRequest $request): JsonResponse
     {
-        $user = $this->accounts->create($request->accountData());
+        $user = $this->accounts->create($request->accountData(), $request->targetAccount());
 
         return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil ditambahkan.', 201);
     }

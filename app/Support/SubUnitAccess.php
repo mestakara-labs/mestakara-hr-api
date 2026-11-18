@@ -25,10 +25,18 @@ final class SubUnitAccess
 {
     public const DENIED_MESSAGE = 'Anda tidak memiliki akses ke data ini.';
 
+    /** Cakupan akun tanpa peran web: tidak cocok dengan sub unit mana pun. */
+    private const NO_SUB_UNIT = '';
+
     private function __construct(public readonly ?string $subUnitId) {}
 
     public static function of(?User $user): self
     {
+        if ($user !== null && $user->role === null) {
+            // Akun tanpa peran (hanya aplikasi mobile) tidak pernah melihat data web: dibatasi ke sub unit yang tidak ada.
+            return new self(self::NO_SUB_UNIT);
+        }
+
         return new self($user?->role->needsSubUnit() ? $user->sub_unit_id : null);
     }
 

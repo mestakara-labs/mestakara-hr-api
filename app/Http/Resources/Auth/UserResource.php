@@ -24,10 +24,10 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             // Field lama (berisi nama peran), dipertahankan supaya front end lama tidak rusak. Pakai `role`.
-            'position' => $this->role->value,
+            'position' => $this->role?->value,
             'unit_name' => config('hr.unit_name'),
             /** @var string Peran: "Admin SDM" atau "Admin Sub Unit". */
-            'role' => $this->role->value,
+            'role' => $this->role?->value,
             /** Sub unit akun Admin Sub Unit; null untuk Admin SDM. */
             'sub_unit' => SubUnitResource::summary($this->subUnit),
             /**
@@ -43,14 +43,14 @@ class UserResource extends JsonResource
      * Ringkasan akun penyimpan terakhir sebuah data (absensi, lembur). Butuh relasi subUnit akun. null = tanpa akun
      * (mis. data lama / sistem).
      *
-     * @return array{id: string, name: string, role: string, sub_unit_name: string|null}|null
+     * @return array{id: string, name: string, role: string|null, sub_unit_name: string|null}|null
      */
     public static function updater(?User $user): ?array
     {
         return $user === null ? null : [
             'id' => $user->id,
             'name' => $user->name,
-            'role' => $user->role->value,
+            'role' => $user->role?->value,
             'sub_unit_name' => $user->subUnit?->name,
         ];
     }

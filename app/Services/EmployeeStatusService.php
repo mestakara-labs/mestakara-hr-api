@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Enums\AccountEventType;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\ProposalStatus;
 use App\Models\Employee;
+use App\Models\UserAccountEvent;
+use App\Services\Mobile\MobileTokenService;
 use Illuminate\Support\Carbon;
 use WeakMap;
 
@@ -240,10 +243,13 @@ class EmployeeStatusService
         }
 
         if ($status === EmployeeActiveStatus::Inactive && $user->is_active) {
+            // Termasuk akun aplikasi mobile: access token & refresh token dicabut, langsung keluar dari HP.
             $user->update(['is_active' => false, 'deactivated_at' => now()]);
-            $user->tokens()->delete();
+            app(MobileTokenService::class)->revokeAll($user);
+            UserAccountEvent::record($user, AccountEventType::Deactivated, note: 'Karyawan dinonaktifkan');
         } elseif ($status === EmployeeActiveStatus::Active && ! $user->is_active && $user->deactivated_at !== null) {
             $user->update(['is_active' => true, 'deactivated_at' => null]);
+            UserAccountEvent::record($user, AccountEventType::Activated, note: 'Karyawan diaktifkan kembali');
         }
     }
 

@@ -32,7 +32,7 @@ class UserAccountResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             /** @var string "Admin SDM" atau "Admin Sub Unit". */
-            'role' => $this->role->value,
+            'role' => $this->role?->value,
             'sub_unit' => SubUnitResource::summary($this->subUnit),
             'is_active' => $this->is_active,
             'deactivated_at' => $this->deactivated_at?->toIso8601String(),

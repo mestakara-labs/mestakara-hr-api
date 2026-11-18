@@ -3,10 +3,13 @@
 namespace App\Providers;
 
 use App\Enums\Ability;
+use App\Models\Employee;
 use App\Models\User;
+use App\Observers\EmployeeAccountObserver;
 use App\Services\Dashboard\AttendanceMonths;
 use App\Services\Dashboard\PayrollMonths;
 use App\Services\Dashboard\WorkforceFacts;
+use App\Services\Mobile\SupervisorTree;
 use App\Support\ApiDocumentation;
 use App\Support\SubUnitAccess;
 use Dedoc\Scramble\Scramble;
@@ -23,7 +26,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         // Dashboard: data karyawan & Daftar Upah per bulan dihitung SEKALI per permintaan, dipakai bersama semua widget.
-        foreach ([WorkforceFacts::class, PayrollMonths::class, AttendanceMonths::class] as $service) {
+        foreach ([WorkforceFacts::class, PayrollMonths::class, AttendanceMonths::class, SupervisorTree::class] as $service) {
             $this->onePerRequest($service);
         }
 
@@ -59,6 +62,9 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::before(fn (User $user, string $ability) => self::checkAbility($user, $ability));
+
+        // Nama, email, NIK, No. Registrasi karyawan disalin ke akun loginnya.
+        Employee::observe(EmployeeAccountObserver::class);
     }
 
     /**

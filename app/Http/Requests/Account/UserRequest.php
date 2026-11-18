@@ -6,6 +6,7 @@ use App\Enums\EmployeeActiveStatus;
 use App\Enums\UserRole;
 use App\Models\Employee;
 use App\Models\User;
+use App\Support\LoginIdentifiers;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -20,10 +21,11 @@ class UserRequest extends FormRequest
 {
     public function rules(): array
     {
-        $currentId = $this->currentUser()?->id;
+        $currentId = $this->targetAccount()?->id;
+        $isNewAccount = $this->currentUser() === null && $this->mobileOnlyAccount() === null;
 
         return [
-            /** Karyawan pemilik akun. Satu karyawan hanya boleh punya satu akun. */
+            /** Karyawan pemilik akun. Satu karyawan hanya boleh punya satu akun; akun mobile-nya (tanpa peran) diberi peran. */
             'employee_id' => ['required', 'string', 'exists:employees,id', Rule::unique('users', 'employee_id')->ignore($currentId)],
             /** @example Rina Wulandari */
             'name' => ['required', 'string', 'max:150'],
@@ -33,7 +35,7 @@ class UserRequest extends FormRequest
             /** Wajib untuk "Admin Sub Unit"; harus kosong untuk "Admin SDM". */
             'sub_unit_id' => ['nullable', 'string', 'exists:sub_units,id'],
             /** Wajib saat menambah akun. Saat mengubah: kosong = kata sandi tidak diganti, diisi = reset kata sandi. */
-            'password' => [$currentId === null ? 'required' : 'nullable', 'string', 'min:8', 'max:100'],
+            'password' => [$isNewAccount ? 'required' : 'nullable', 'string', 'min:8', 'max:100'],
         ];
     }
 
@@ -81,6 +83,7 @@ class UserRequest extends FormRequest
         $data = [
             'employee_id' => $this->input('employee_id'),
             'nik' => $this->employee()->nik,
+            'registration_number' => $this->employee()->registration_number,
             'name' => $this->input('name'),
             'email' => $this->input('email'),
             'role' => $this->role(),
@@ -117,7 +120,38 @@ class UserRequest extends FormRequest
             $errors['employee_id'] = "NIK {$employee->nik} sudah dipakai akun lain";
         }
 
+        // Pengenal login unik lintas kolom (email akun lain tidak boleh sama dengan NIK / No. Registrasi / username).
+        $conflicts = LoginIdentifiers::conflicts([
+            'email' => $this->input('email'),
+            'registration_number' => $employee->registration_number,
+        ], $this->targetAccount()?->id);
+        if (isset($conflicts['email'])) {
+            $errors['email'] = $conflicts['email'];
+        }
+        if (isset($conflicts['registration_number']) && ! isset($errors['employee_id'])) {
+            $errors['employee_id'] = $conflicts['registration_number'];
+        }
+
         return $errors;
+    }
+
+    /**
+     * Akun yang akan disimpan: akun yang sedang diubah, atau saat MENAMBAH akun web untuk karyawan yang sudah punya
+     * akun mobile (tanpa peran), akun itu sendiri yang diberi peran (bukan akun baru).
+     */
+    public function targetAccount(): ?User
+    {
+        return $this->currentUser() ?? $this->mobileOnlyAccount();
+    }
+
+    /** Akun tanpa peran milik karyawan yang dipilih (hanya saat menambah). */
+    private function mobileOnlyAccount(): ?User
+    {
+        if ($this->currentUser() !== null || ! is_string($this->input('employee_id'))) {
+            return null;
+        }
+
+        return User::query()->where('employee_id', $this->input('employee_id'))->whereNull('role')->first();
     }
 
     /** NIK karyawan sudah dipakai akun lain (mis. akun awal dari seeder)? */
@@ -125,7 +159,7 @@ class UserRequest extends FormRequest
     {
         return User::query()
             ->where('nik', $nik)
-            ->when($this->currentUser(), fn ($query, User $current) => $query->whereKeyNot($current->id))
+            ->when($this->targetAccount(), fn ($query, User $current) => $query->whereKeyNot($current->id))
             ->exists();
     }
 

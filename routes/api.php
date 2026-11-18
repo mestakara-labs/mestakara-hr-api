@@ -32,6 +32,8 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeExportController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
+use App\Http\Controllers\Api\V1\Mobile\MobileAuthController;
+use App\Http\Controllers\Api\V1\MobileAccount\MobileAccountController;
 use App\Http\Controllers\Api\V1\Organization\DivisionController;
 use App\Http\Controllers\Api\V1\Organization\OrganizationController;
 use App\Http\Controllers\Api\V1\Organization\PlacementCategoryController;
@@ -71,7 +73,7 @@ Route::post('/login', [AuthController::class, 'login']);
 // ---------------------------------------------------------------------------
 // Semua route di bawah ini WAJIB login (header Authorization: Bearer <token>)
 // ---------------------------------------------------------------------------
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
 
     // --- Akun login (semua peran) ------------------------------------------
     Route::get('/me', [AuthController::class, 'me']);
@@ -273,4 +275,46 @@ Route::middleware('auth:sanctum')->group(function () {
     // --- Log audit -----------------------------------------------------------------------
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->middleware('can:audit.lihat');
 
+    // --- Akun & Perangkat (akun karyawan untuk aplikasi mobile) ------------------------------
+    // /summary & /bulk didaftarkan SEBELUM /{user} supaya tidak dianggap id akun.
+    Route::middleware('can:akun-mobile.lihat')->group(function () {
+        Route::get('/mobile-accounts', [MobileAccountController::class, 'index']);
+        Route::get('/mobile-accounts/summary', [MobileAccountController::class, 'summary']);
+    });
+    Route::middleware('can:akun-mobile.kelola')->group(function () {
+        Route::post('/mobile-accounts', [MobileAccountController::class, 'store']);
+        Route::post('/mobile-accounts/bulk', [MobileAccountController::class, 'bulk']);
+        Route::put('/mobile-accounts/{user}', [MobileAccountController::class, 'update']);
+    });
+    Route::get('/mobile-accounts/{user}', [MobileAccountController::class, 'show'])->middleware('can:akun-mobile.lihat');
+    Route::middleware('can:akun-mobile.bantu')->group(function () {
+        Route::post('/mobile-accounts/{user}/reset-password', [MobileAccountController::class, 'resetPassword']);
+        Route::post('/mobile-accounts/{user}/unbind-device', [MobileAccountController::class, 'unbindDevice']);
+        Route::post('/mobile-accounts/{user}/revoke-tokens', [MobileAccountController::class, 'revokeTokens']);
+    });
+
+    // @mobile-web-routes (Bagian B s.d. F ditambahkan di bawah)
+
+});
+
+/*
+|--------------------------------------------------------------------------
+| API APLIKASI MOBILE  /api/v1/mobile/*  (mobile/docs/API-MOBILE.md)
+|--------------------------------------------------------------------------
+| Respons { data, meta? }, error { message, code, data? } (lihat App\Support\Mobile\MobileResponse).
+| Token aplikasi (ability "mobile") hanya berlaku di sini; middleware "mobile" memeriksa akun, perangkat terikat,
+| dan menyimpan header X-Pending-Events. Akun tanpa peran web pun boleh login di sini.
+*/
+Route::prefix('mobile')->group(function () {
+    Route::post('/login', [MobileAuthController::class, 'login']);
+    Route::post('/refresh', [MobileAuthController::class, 'refresh']);
+
+    Route::middleware(['auth:sanctum', 'mobile'])->group(function () {
+        Route::post('/logout', [MobileAuthController::class, 'logout']);
+        Route::get('/me', [MobileAuthController::class, 'me']);
+        Route::post('/change-password', [MobileAuthController::class, 'changePassword']);
+        Route::get('/server-time', [MobileAuthController::class, 'serverTime']);
+
+        // @mobile-app-routes
+    });
 });

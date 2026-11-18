@@ -35,4 +35,22 @@ enum Ability: string
     case MasterManage = 'master.kelola';
     case AccountManage = 'akun.kelola';
     case AuditView = 'audit.lihat';
+
+    // --- Aplikasi mobile & layanan mandiri ---
+    /** Master Lokasi Absen (koordinat & radius). */
+    case AttendanceLocationManage = 'lokasi-absen.kelola';
+    /** Daftar & detail Akun & Perangkat (Admin Sub Unit: karyawan sub unitnya). */
+    case MobileAccountView = 'akun-mobile.lihat';
+    /** Reset kata sandi, lepas ikatan HP, cabut token (Admin Sub Unit: karyawan sub unitnya). */
+    case MobileAccountAssist = 'akun-mobile.bantu';
+    /** Buat akun (satu / massal), ubah username, aktif/nonaktif akun tanpa peran web. */
+    case MobileAccountManage = 'akun-mobile.kelola';
+    /** Daftar Absen Bertanda (Admin Sub Unit: sub unit pada tanggal absen). */
+    case FlaggedAttendanceReview = 'absen-bertanda.tinjau';
+    /** Mood & Curhat (isi curhat hanya Admin SDM). */
+    case WellbeingView = 'mood.lihat';
+    /** Verifikasi pengajuan izin, cuti, lembur, dinas luar yang sudah disetujui atasan. */
+    case SelfServiceVerify = 'pengajuan.verifikasi';
+    /** Jenis Izin & Cuti, Aturan Pengajuan, Rekap Izin & Cuti, Slip Upah di Aplikasi. */
+    case SelfServiceConfigure = 'layanan-mandiri.atur';
 }

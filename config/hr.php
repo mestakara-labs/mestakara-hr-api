@@ -26,4 +26,16 @@ return [
     // Program PHP CLI untuk proses render PDF. Kosong = dicari otomatis (isi kalau server memakai php-fpm / php-cgi).
     'php_binary' => env('HR_PHP_BINARY'),
 
+    // Zona waktu jam dinding unit (WIB). Jam absen & jadwal disimpan sebagai jam dinding zona ini (tanpa zona);
+    // API mobile mengirim & menerima waktu ISO 8601 dengan offset zona ini, mis. 2026-11-03T07:52:18+07:00.
+    'timezone' => env('HR_TIMEZONE', 'Asia/Jakarta'),
+
+    // Aplikasi mobile (PRD 4.1 & 7.5).
+    'mobile' => [
+        'access_token_minutes' => (int) env('HR_MOBILE_ACCESS_MINUTES', 60),
+        'refresh_token_days' => (int) env('HR_MOBILE_REFRESH_DAYS', 30),
+        // Refresh token lama tetap berlaku selama ini setelah diganti (respons hilang karena sinyal buruk).
+        'refresh_grace_minutes' => (int) env('HR_MOBILE_REFRESH_GRACE_MINUTES', 5),
+    ],
+
 ];

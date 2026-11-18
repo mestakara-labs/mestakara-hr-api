@@ -33,6 +33,9 @@ enum UserRole: string
                 Ability::ScheduleManage,
                 Ability::WorkGroupManage,
                 Ability::MasterView,
+                Ability::MobileAccountView,
+                Ability::MobileAccountAssist,
+                Ability::FlaggedAttendanceReview,
             ],
         };
     }

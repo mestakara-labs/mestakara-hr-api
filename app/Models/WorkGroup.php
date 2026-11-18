@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -56,6 +57,12 @@ class WorkGroup extends Model
     public function members(): HasMany
     {
         return $this->hasMany(WorkGroupMember::class);
+    }
+
+    /** Lokasi absen regu (banyak-ke-banyak). */
+    public function locations(): BelongsToMany
+    {
+        return $this->belongsToMany(AttendanceLocation::class, 'work_group_locations');
     }
 
     public function schedulePeriods(): HasMany

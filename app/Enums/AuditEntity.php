@@ -55,6 +55,14 @@ enum AuditEntity: string
     case DwRecommendation = 'lembur-dw';
     case User = 'akun';
 
+    // Aplikasi mobile & layanan mandiri
+    /** Akun karyawan tanpa peran web (hanya aplikasi mobile): buat, ubah, reset sandi, lepas HP, cabut token, aktif/nonaktif. */
+    case MobileAccount = 'akun-mobile';
+    case AttendanceLocation = 'lokasi-absen';
+    case LeaveType = 'jenis-izin-cuti';
+    case SelfServiceSetting = 'aturan-pengajuan';
+    case SelfServiceRequest = 'pengajuan';
+
     public function label(): string
     {
         return match ($this) {
@@ -95,6 +103,11 @@ enum AuditEntity: string
             self::AttendanceUpload => 'Unggah Absensi',
             self::DwRecommendation => 'Rekomendasi Lembur DW',
             self::User => 'Akun',
+            self::MobileAccount => 'Akun Mobile',
+            self::AttendanceLocation => 'Lokasi Absen',
+            self::LeaveType => 'Jenis Izin & Cuti',
+            self::SelfServiceSetting => 'Aturan Pengajuan',
+            self::SelfServiceRequest => 'Pengajuan',
         };
     }
 
@@ -134,7 +147,10 @@ enum AuditEntity: string
             Models\OvertimeSetting::class => self::OvertimeSetting,
             Models\SignatureSetting::class, Models\SignatureSection::class, Models\SignatureSectionSigner::class => self::SignatureSetting,
             Models\PayrollDeduction::class => self::PayrollDeduction,
-            Models\User::class => self::User,
+            Models\User::class => $model->getAttribute('role') === null ? self::MobileAccount : self::User,
+            Models\AttendanceLocation::class => self::AttendanceLocation,
+            Models\LeaveType::class => self::LeaveType,
+            Models\SelfServiceSetting::class => self::SelfServiceSetting,
         };
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Dashboard;
 
+use App\Enums\Ability;
 use App\Enums\EmploymentStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Dashboard\DashboardRequest;
@@ -17,6 +18,7 @@ use App\Services\Dashboard\MobileDashboard;
 use App\Support\ApiResponse;
 use App\Support\SubUnitAccess;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -47,6 +49,22 @@ class DashboardController extends Controller
             /** Aplikasi mobile, bulan berjalan (lihat App\Services\Dashboard\MobileDashboard). */
             'mobile' => $mobile->summary($request->user()),
         ], 'Dashboard.');
+    }
+
+    /**
+     * Ringkasan aplikasi mobile
+     *
+     * Bulan berjalan, ikut cakupan sub unit. pending_verifications null tanpa pengajuan.verifikasi; mood_distribution
+     * null tanpa mood.lihat. Boleh dibuka pemilik absen-bertanda.tinjau atau akun-mobile.lihat.
+     */
+    public function mobileSummary(Request $request, MobileDashboard $mobile): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user->hasAbility(Ability::FlaggedAttendanceReview) && ! $user->hasAbility(Ability::MobileAccountView)) {
+            SubUnitAccess::deny();
+        }
+
+        return ApiResponse::success($mobile->summary($user), 'Ringkasan aplikasi mobile.');
     }
 
     /**

@@ -47,7 +47,16 @@ class MobileDashboardTest extends TestCase
             ->assertJsonPath('data.mobile.pending_verifications', 0)
             ->assertJsonPath('data.mobile.mood_distribution.senang', 1);
 
+        $this->getJson('/api/v1/dashboard/mobile-summary')
+            ->assertOk()
+            ->assertJsonPath('data.events_this_month', 2)
+            ->assertJsonPath('data.mood_distribution.senang', 1);
+
         Sanctum::actingAs(User::factory()->subUnitAdmin($own)->create());
+        $this->getJson('/api/v1/dashboard/mobile-summary')
+            ->assertOk()
+            ->assertJsonPath('data.events_this_month', 1)
+            ->assertJsonPath('data.mood_distribution', null);
         $this->getJson('/api/v1/dashboard')
             ->assertOk()
             ->assertJsonPath('data.mobile.events_this_month', 1)

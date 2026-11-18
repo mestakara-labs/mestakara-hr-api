@@ -113,6 +113,9 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/dashboard/filter-options', [DashboardController::class, 'filterOptions']);
         Route::get('/dashboard/widgets/{key}', [DashboardController::class, 'widget']);
     });
+    // Ringkasan aplikasi mobile: absen-bertanda.tinjau ATAU akun-mobile.lihat (diperiksa di controller;
+    // "can:dashboard.lihat" di sini hanya pagar dasar, kedua peran saat ini memilikinya).
+    Route::get('/dashboard/mobile-summary', [DashboardController::class, 'mobileSummary'])->middleware('can:dashboard.lihat');
     Route::middleware('can:analitik.lihat')->group(function () {
         Route::get('/analytics', [AnalyticsController::class, 'index']);
         Route::get('/analytics/export', [AnalyticsController::class, 'export']);

@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\Assignment\SupervisorController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceImportController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
+use App\Http\Controllers\Api\V1\Attendance\FlaggedAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeDwController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeEntryController;
 use App\Http\Controllers\Api\V1\Audit\AuditLogController;
@@ -33,7 +34,9 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeExportController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
 use App\Http\Controllers\Api\V1\Location\AttendanceLocationController;
+use App\Http\Controllers\Api\V1\Mobile\MobileAttendanceController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAuthController;
+use App\Http\Controllers\Api\V1\Mobile\MobileProfileController;
 use App\Http\Controllers\Api\V1\MobileAccount\MobileAccountController;
 use App\Http\Controllers\Api\V1\Organization\DivisionController;
 use App\Http\Controllers\Api\V1\Organization\OrganizationController;
@@ -305,7 +308,15 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     });
     Route::get('/work-groups/{work_group}/mobile-stats', [WorkGroupController::class, 'mobileStats'])->middleware(['can:regu.kelola', 'sub-unit']);
 
-    // @mobile-web-routes (Bagian C s.d. F ditambahkan di bawah)
+    // --- Absen Bertanda (absen mobile luar area / offline / oleh atasan / dinas luar) ------------
+    Route::middleware('can:absen-bertanda.tinjau')->group(function () {
+        Route::get('/flagged-attendances', [FlaggedAttendanceController::class, 'index']);
+        Route::get('/flagged-attendances/summary', [FlaggedAttendanceController::class, 'summary']);
+        Route::post('/flagged-attendances/review', [FlaggedAttendanceController::class, 'review']);
+        Route::post('/flagged-attendances/direct-correction', [FlaggedAttendanceController::class, 'directCorrection']);
+    });
+
+    // @mobile-web-routes (Bagian D s.d. F ditambahkan di bawah)
 
 });
 
@@ -326,6 +337,21 @@ Route::prefix('mobile')->group(function () {
         Route::get('/me', [MobileAuthController::class, 'me']);
         Route::post('/change-password', [MobileAuthController::class, 'changePassword']);
         Route::get('/server-time', [MobileAuthController::class, 'serverTime']);
+
+        Route::get('/profile', MobileProfileController::class);
+
+        // Absen sendiri, riwayat, jadwal (tahap 1)
+        Route::get('/today', [MobileAttendanceController::class, 'today']);
+        Route::get('/work-locations', [MobileAttendanceController::class, 'workLocations']);
+        Route::post('/attendance-events', [MobileAttendanceController::class, 'store']);
+        Route::get('/attendance-history', [MobileAttendanceController::class, 'history']);
+        Route::get('/attendance-history/{date}', [MobileAttendanceController::class, 'historyDay']);
+        Route::get('/schedules', [MobileAttendanceController::class, 'schedules']);
+
+        // Absen oleh atasan (tahap 1)
+        Route::get('/subordinates', [MobileAttendanceController::class, 'subordinates']);
+        Route::post('/subordinate-attendance-events', [MobileAttendanceController::class, 'storeForSubordinates']);
+        Route::get('/subordinate-attendance-events', [MobileAttendanceController::class, 'recordedForSubordinates']);
 
         // @mobile-app-routes
     });

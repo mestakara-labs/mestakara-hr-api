@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 /**
  * LOG MENTAH satu absen dari aplikasi mobile (tabel attendance_events). id = UUID dari HP (idempoten).
@@ -69,6 +70,12 @@ class AttendanceEvent extends Model
     public function review(): HasOne
     {
         return $this->hasOne(AttendanceEventReview::class);
+    }
+
+    /** Tanggal hari kerja disimpan "YYYY-MM-DD" tanpa jam supaya rentang tanggal (whereBetween) tepat di semua database. */
+    public function setWorkDateAttribute(mixed $value): void
+    {
+        $this->attributes['work_date'] = $value === null ? null : Carbon::parse($value)->toDateString();
     }
 
     public function isFieldDuty(): bool

@@ -2,10 +2,13 @@
 
 namespace App\Services\Attendance;
 
+use App\Enums\AttendanceReviewStatus;
 use App\Enums\AttendanceSource;
 use App\Enums\AttendanceWriteOutcome;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceEvent;
+use App\Models\AttendanceEventReview;
 use App\Models\AttendanceImportBatch;
 use App\Models\PayrollPeriod;
 use Illuminate\Support\Arr;
@@ -164,8 +167,40 @@ class AttendanceDayService
                 AttendanceDay::query()->whereKey($chunk)->delete();
             }
 
+            if ($source === AttendanceSource::Manual) {
+                $this->markFlaggedEventsCorrected($items, $outcomes);
+            }
+
             return $outcomes;
         });
+    }
+
+    /**
+     * Koreksi manual Admin SDM pada hari yang punya absen mobile bertanda (belum ditinjau) → tinjauan absen itu otomatis
+     * "corrected" (Absen Bertanda, Bagian C).
+     *
+     * @param  list<array{employee_id: string, date: string}>  $items
+     * @param  list<AttendanceWriteOutcome>  $outcomes
+     */
+    private function markFlaggedEventsCorrected(array $items, array $outcomes): void
+    {
+        $changed = [AttendanceWriteOutcome::Created, AttendanceWriteOutcome::Updated, AttendanceWriteOutcome::Deleted];
+        $byEmployee = [];
+        foreach ($items as $index => $item) {
+            if (in_array($outcomes[$index] ?? null, $changed, true)) {
+                $byEmployee[$item['employee_id']][] = $item['date'];
+            }
+        }
+
+        foreach ($byEmployee as $employeeId => $dates) {
+            AttendanceEventReview::query()
+                ->where('status', AttendanceReviewStatus::Pending)
+                ->whereIn('attendance_event_id', AttendanceEvent::query()
+                    ->where('employee_id', $employeeId)
+                    ->whereIn('work_date', $dates)
+                    ->select('id'))
+                ->update(['status' => AttendanceReviewStatus::Corrected, 'updated_at' => now()]);
+        }
     }
 
     /**

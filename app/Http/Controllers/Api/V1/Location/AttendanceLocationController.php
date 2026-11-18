@@ -75,7 +75,7 @@ class AttendanceLocationController extends Controller
         $month = LocalTime::today()->startOfMonth();
         $events = fn () => AttendanceEvent::query()
             ->where('status', AttendanceEvent::STATUS_ACCEPTED)
-            ->whereBetween('work_date', [$month->toDateString(), $month->copy()->endOfMonth()->toDateString()]);
+            ->whereDateBetween('work_date', $month->toDateString(), $month->copy()->endOfMonth()->toDateString());
         $selfEvents = $events()->whereNull('recorded_by')->where('attendance_mode', AttendanceMode::Regular->value)->count();
         $outside = $events()->whereNull('recorded_by')->where('attendance_mode', AttendanceMode::Regular->value)->where('is_valid', false)->count();
 

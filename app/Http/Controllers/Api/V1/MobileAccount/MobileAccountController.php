@@ -80,10 +80,10 @@ class MobileAccountController extends Controller
         $month = LocalTime::today()->startOfMonth();
         $monthEnd = $month->copy()->endOfMonth();
 
-        $days = AttendanceDay::query()->where('employee_id', $employee->id)->whereBetween('date', [$month->toDateString(), $monthEnd->toDateString()]);
+        $days = AttendanceDay::query()->where('employee_id', $employee->id)->whereDateBetween('date', $month->toDateString(), $monthEnd->toDateString());
         $events = fn () => AttendanceEvent::query()
             ->where('status', AttendanceEvent::STATUS_ACCEPTED)
-            ->whereBetween('work_date', [$month->toDateString(), $monthEnd->toDateString()]);
+            ->whereDateBetween('work_date', $month->toDateString(), $monthEnd->toDateString());
         $workGroupIds = $context->workGroups($employee)->pluck('id');
 
         return ApiResponse::success([

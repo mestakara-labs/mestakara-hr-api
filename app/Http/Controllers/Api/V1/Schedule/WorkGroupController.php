@@ -231,7 +231,7 @@ class WorkGroupController extends Controller
         $events = fn () => AttendanceEvent::query()
             ->whereIn('employee_id', $memberIds)
             ->where('status', AttendanceEvent::STATUS_ACCEPTED)
-            ->whereBetween('work_date', [$from, $to]);
+            ->whereDateBetween('work_date', $from, $to);
         $selfRegular = fn () => $events()->whereNull('recorded_by')->where('attendance_mode', AttendanceMode::Regular->value);
         $selfCount = $selfRegular()->count();
         $outside = $selfRegular()->where('is_valid', false)->count();

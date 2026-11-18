@@ -41,6 +41,17 @@ class Schedule extends Model
         return $this->belongsTo(Employee::class);
     }
 
+    /** Shift hari itu (null = libur). */
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
+    }
+
+    public function member(): BelongsTo
+    {
+        return $this->belongsTo(WorkGroupMember::class, 'work_group_member_id');
+    }
+
     /** Riwayat ubahan sel ini. */
     public function changes(): HasMany
     {

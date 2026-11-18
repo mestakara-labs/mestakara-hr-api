@@ -14,6 +14,7 @@ use App\Support\ApiDocumentation;
 use App\Support\SubUnitAccess;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -62,6 +63,15 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Gate::before(fn (User $user, string $ability) => self::checkAbility($user, $ability));
+
+        /*
+         * Rentang tanggal untuk kolom DATE: ->whereDateBetween('date', '2026-11-01', '2026-11-30'). Dibandingkan per
+         * tanggal (whereDate) supaya tepat juga di SQLite, yang menyimpan kolom ber-cast date dengan jam 00:00:00.
+         */
+        QueryBuilder::macro('whereDateBetween', function (string $column, string $from, string $to) {
+            /** @var QueryBuilder $this */
+            return $this->whereDate($column, '>=', $from)->whereDate($column, '<=', $to);
+        });
 
         // Nama, email, NIK, No. Registrasi karyawan disalin ke akun loginnya.
         Employee::observe(EmployeeAccountObserver::class);

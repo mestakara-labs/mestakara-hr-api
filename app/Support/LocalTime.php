@@ -33,10 +33,13 @@ final class LocalTime
         return self::now()->startOfDay();
     }
 
-    /** Waktu ISO (dengan zona apa pun) → jam dinding unit tanpa zona. */
+    /**
+     * Waktu ISO → jam dinding unit tanpa zona. Offset di teks (mis. +07:00 / Z) dihormati; teks TANPA offset dianggap
+     * jam dinding unit (bukan UTC), supaya HP yang lupa mengirim offset tidak bergeser 7 jam.
+     */
     public static function fromIso(string $value): Carbon
     {
-        return Carbon::parse(Carbon::parse($value)->setTimezone(self::zone())->format('Y-m-d H:i:s'));
+        return Carbon::parse(Carbon::parse($value, self::zone())->setTimezone(self::zone())->format('Y-m-d H:i:s'));
     }
 
     /** Jam dinding (tanpa zona) → ISO 8601 dengan offset unit, mis. 2026-11-03T07:52:18+07:00. */

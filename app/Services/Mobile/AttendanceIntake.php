@@ -43,6 +43,9 @@ use Illuminate\Validation\Rule;
  */
 class AttendanceIntake
 {
+    /** Absen offline dengan jam HP lebih dari ini setelah waktu server ditolak (jam HP salah / tanpa zona). */
+    public const FUTURE_TOLERANCE_MINUTES = 5;
+
     public const INTEGRITY_MESSAGES = [
         'rooted' => 'HP Anda terdeteksi di-root, tidak dapat melakukan absen.',
         'mocked_location' => 'Lokasi palsu terdeteksi. Matikan aplikasi pemalsu lokasi, lalu coba lagi.',
@@ -146,6 +149,9 @@ class AttendanceIntake
         $type = AttendanceEventType::from($input['event_type']);
         $isOffline = (bool) ($input['is_offline'] ?? false);
         $occurredAt = $isOffline ? LocalTime::fromIso($input['device_time']) : LocalTime::now();
+        if ($isOffline && $occurredAt->greaterThan(LocalTime::now()->addMinutes(self::FUTURE_TOLERANCE_MINUTES))) {
+            return $this->rejected($input['id'], 'invalid', 'Waktu absen di HP lebih maju dari waktu server. Periksa jam HP.');
+        }
         $mode = AttendanceMode::from($input['attendance_mode'] ?? AttendanceMode::Regular->value);
         if ($bySupervisor) {
             $mode = AttendanceMode::Regular;

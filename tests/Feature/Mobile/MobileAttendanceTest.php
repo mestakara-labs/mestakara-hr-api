@@ -147,6 +147,22 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame(14, AttendanceDay::query()->value('late_minutes'));
     }
 
+    public function test_offline_time_without_offset_is_wib_and_future_time_is_rejected(): void
+    {
+        $this->at('2026-11-03 09:00:00');
+
+        // Tanpa offset = jam dinding WIB (bukan UTC).
+        $this->send([$this->event(['is_offline' => true, 'device_time' => '2026-11-03T08:05:00.123'])])
+            ->assertJsonPath('data.0.status', 'accepted')
+            ->assertJsonPath('data.0.occurred_at', '2026-11-03T08:05:00+07:00');
+
+        // Lebih dari 5 menit di depan waktu server: ditolak, tidak disimpan.
+        $this->send([$this->event(['event_type' => 'clock_out', 'is_offline' => true, 'device_time' => '2026-11-03T16:05:00+07:00'])])
+            ->assertJsonPath('data.0.status', 'rejected')
+            ->assertJsonPath('data.0.code', 'invalid');
+        $this->assertSame(1, AttendanceEvent::query()->count());
+    }
+
     public function test_rooted_device_and_outside_window_and_no_schedule_are_rejected(): void
     {
         $this->send([$this->event(['integrity' => ['rooted' => true]])])

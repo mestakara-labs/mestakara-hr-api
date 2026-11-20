@@ -173,6 +173,7 @@ class SelfServiceService
         if ($minutes > $overtime->max_hours_per_day * 60) {
             throw new MobileException(422, "Lembur maksimal {$overtime->max_hours_per_day} jam per hari.", 'validation_failed');
         }
+        $this->ensureOutsideShift($employee, $date->toDateString(), $input['start_time'], $input['end_time']);
         $minStart = $this->earliestOvertimeStart($employee, $date->toDateString(), $settings);
         if ($minStart !== null && $input['start_time'] < $minStart) {
             throw new MobileException(422, "Lembur hari itu paling cepat dimulai pukul {$minStart}.", 'validation_failed');
@@ -459,6 +460,26 @@ class SelfServiceService
             if (OvertimeRules::overlaps($input, ['date' => $input['date'], 'start_time' => substr((string) $other->start_time, 0, 5), 'end_time' => substr((string) $other->end_time, 0, 5)])) {
                 throw new MobileException(422, 'Tumpang tindih dengan pengajuan lembur lain.', 'overlap');
             }
+        }
+    }
+
+    /** Lembur tidak boleh tumpang tindih dengan shift terjadwal hari itu (lembur = di luar jam kerja). */
+    private function ensureOutsideShift(Employee $employee, string $date, string $startTime, string $endTime): void
+    {
+        $schedule = Schedule::query()->with('shift')->where('employee_id', $employee->id)->whereDate('work_date', $date)
+            ->whereNotNull('shift_id')->whereNotNull('planned_start')->first();
+        if ($schedule === null) {
+            return;
+        }
+
+        $start = Carbon::parse("{$date} {$startTime}");
+        $end = Carbon::parse("{$date} {$endTime}");
+        if ($end->lessThanOrEqualTo($start)) {
+            $end->addDay();
+        }
+        if ($start->lessThan($schedule->planned_end) && $end->greaterThan($schedule->planned_start)) {
+            $shift = $schedule->planned_start->format('H:i').'–'.$schedule->planned_end->format('H:i');
+            throw new MobileException(422, "Lembur tumpang tindih dengan shift hari itu ({$shift}). Lembur dimulai setelah shift selesai.", 'overlap_shift');
         }
     }
 

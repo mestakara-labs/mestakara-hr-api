@@ -118,7 +118,7 @@ class ShiftWindow
             ];
         }
 
-        [$inOpen] = self::window($schedule, AttendanceEventType::ClockIn);
+        [$inOpen, $inClose] = self::window($schedule, AttendanceEventType::ClockIn);
         [, $outClose] = self::window($schedule, AttendanceEventType::ClockOut);
 
         return [
@@ -129,7 +129,10 @@ class ShiftWindow
             'start_time' => $schedule->planned_start->format('H:i'),
             'end_time' => $schedule->planned_end->format('H:i'),
             'checkin_open' => $inOpen->format('H:i'),
-            'checkin_close' => $schedule->planned_start->copy()->addMinutes($shift->late_tolerance_minutes)->format('H:i'),
+            // Batas jendela absen masuk yang SEBENARNYA (selesai shift; setelah toleransi = terlambat).
+            'checkin_close' => $inClose->format('H:i'),
+            // Batas tepat waktu: lewat dari ini dihitung terlambat.
+            'on_time_until' => $schedule->planned_start->copy()->addMinutes($shift->late_tolerance_minutes)->format('H:i'),
             'checkout_open' => $schedule->planned_end->format('H:i'),
             'checkout_close' => $outClose->format('H:i'),
             'late_tolerance_minutes' => $shift->late_tolerance_minutes,

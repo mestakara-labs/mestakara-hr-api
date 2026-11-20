@@ -300,7 +300,8 @@ class MobileAttendanceTest extends TestCase
             ->assertJsonPath('data.date', '2026-11-03')
             ->assertJsonPath('data.shift.start_time', '08:00')
             ->assertJsonPath('data.shift.checkin_open', '06:00')
-            ->assertJsonPath('data.shift.checkin_close', '08:10')
+            ->assertJsonPath('data.shift.checkin_close', '16:00')
+            ->assertJsonPath('data.shift.on_time_until', '08:10')
             ->assertJsonPath('data.clock_in.label', 'Tepat waktu')
             ->assertJsonPath('data.clock_out', null)
             ->assertJsonPath('data.month_summary.present_days', 1);

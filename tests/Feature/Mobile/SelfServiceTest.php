@@ -209,6 +209,9 @@ class SelfServiceTest extends TestCase
         $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-05', 'start_time' => '16:00', 'end_time' => '16:50', 'description' => 'Panen'])
             ->assertStatus(422);
 
+        $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '15:00', 'end_time' => '17:00', 'description' => 'Panen'])
+            ->assertStatus(422)->assertJsonPath('code', 'overlap_shift');
+
         $id = $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '16:00', 'end_time' => '18:00', 'description' => 'Angkut hasil petik'])
             ->assertCreated()
             ->assertJsonPath('data.status', 'pending')

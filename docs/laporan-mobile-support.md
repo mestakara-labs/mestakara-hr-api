@@ -141,9 +141,9 @@ Mengikuti `API-MOBILE.md` dan mockup. Setiap respons membawa header `x-server-ti
 | Semua endpoint ber-token | 401 `unauthenticated` (token habis), `token_invalid` (token web), `device_unbound` (ikatan dilepas admin → login ulang). |
 | `GET /today` | Sesuai mockup. `shift` = null bila libur / tanpa jadwal. Record `clock_in/clock_out` ditambah `id`, `by_supervisor`. |
 | `GET /work-locations` | Hanya lokasi **aktif** dari regu karyawan. |
-| `POST /attendance-events` | Jawaban accepted ditambah `work_date` dan `flags`. Kode tolak: `already_recorded`, `period_locked`, `outside_window`, `no_schedule`, `integrity_failed`, `not_allowed`, `invalid`. |
+| `POST /attendance-events` | `device_time` tanpa offset dibaca sebagai WIB; absen offline dengan jam HP lebih dari 5 menit setelah waktu server ditolak `invalid`. Jawaban accepted ditambah `work_date` dan `flags`. Kode tolak: `already_recorded`, `period_locked`, `outside_window`, `no_schedule`, `integrity_failed`, `not_allowed`, `invalid`. |
 | `GET /attendance-history?month=`, `/attendance-history/{date}` | Sesuai mockup. `summary` ditambah `late_minutes`. Event ditambah `id, is_field_duty, mood`. 404 `not_found`. |
-| `GET /schedules?from=&to=` | Item ditambah `schedule_id`, `crosses_midnight`. Hari tanpa jadwal: `shift_code: null, shift_name: "Tanpa jadwal", is_off: true`. Maksimal 62 hari. |
+| `GET /schedules?from=&to=` (juga `today.shift`) | `checkin_close` = batas jendela absen masuk yang sebenarnya (selesai shift); field baru `on_time_until` = batas tepat waktu (mulai + toleransi). Item ditambah `schedule_id`, `crosses_midnight`. Hari tanpa jadwal: `shift_code: null, shift_name: "Tanpa jadwal", is_off: true`. Maksimal 62 hari. |
 | `GET /subordinates` | `meta` ditambah `per_page`. Item ditambah `registration_number`. 403 `not_supervisor`. |
 | `POST/GET /subordinate-attendance-events` | Kode tolak tambahan: `not_subordinate`. Jawaban accepted ditambah `occurred_at`. GET ditambah `status`. |
 | `GET /profile` | Sesuai mockup. |
@@ -152,7 +152,7 @@ Mengikuti `API-MOBILE.md` dan mockup. Setiap respons membawa header `x-server-ti
 | `GET /leave-types` | Hanya yang aktif, tanpa `is_active`/`sort_order`. |
 | `GET/POST /leave-requests`, `POST /leave-requests/{id}/cancel` | Server memakai `leave_type_id` (`type` nama hanya cadangan bila id kosong); `kind`/`all_day` diabaikan (diturunkan dari jenis). Item ditambah `number, leave_type_id, stage (status rinci), note_for_employee, field_duty`. Kode: `too_late` (cuti < H-3; izin > 7 hari ke belakang), `attachment_required`, `overlap`, `not_cancellable`, `not_allowed`. |
 | `GET /leave-substitutes` | Rekan satu regu. |
-| `GET/POST /overtimes` | `summary` ditambah `approved_hours, week_hours`. `estimated_pay` dari skema upah (null bila belum ada). Item ditolak membawa `reject_reason`. Kode: `too_late` (> H+2), `overlap`. |
+| `GET/POST /overtimes` | Lembur tidak boleh tumpang tindih dengan shift terjadwal hari itu (422 `overlap_shift`). `summary` ditambah `approved_hours, week_hours`. `estimated_pay` dari skema upah (null bila belum ada). Item ditolak membawa `reject_reason`. Kode: `too_late` (> H+2), `overlap`. |
 | `GET /approvals?status=`, `/approvals/{id}`, `POST /approvals/{id}/decision` | Tanpa `leave_balance_*`. Detail: `team_availability[{date, present, total}]`, `team_note`, `leave_accumulation`. Item ditambah `attachment_url`. `request.status` dilihat dari sisi atasan. Kode: `already_decided`, 403 `not_approver`. |
 | `GET /approvals/{id}/attachments/{file}` | **Tambahan**: unduh lampiran. |
 | `GET /payslips`, `/payslips/{period}`, **`/payslips/{period}/pdf`** | `pdf_url` terisi. List ditambah `offline_allowed` (bawaan false). |

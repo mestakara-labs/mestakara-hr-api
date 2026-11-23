@@ -73,6 +73,7 @@ use App\Http\Controllers\Api\V1\Schedule\WorkGroupController;
 use App\Http\Controllers\Api\V1\Schedule\WorkPatternController;
 use App\Http\Controllers\Api\V1\SelfService\LeaveRecapController;
 use App\Http\Controllers\Api\V1\SelfService\LeaveTypeController;
+use App\Http\Controllers\Api\V1\SelfService\OvertimeRecapController;
 use App\Http\Controllers\Api\V1\SelfService\OvertimeRequestController;
 use App\Http\Controllers\Api\V1\SelfService\PayslipController;
 use App\Http\Controllers\Api\V1\SelfService\SelfServiceRequestController;
@@ -409,6 +410,15 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/overtime-requests/{selfServiceRequest}/calculate', [OvertimeRequestController::class, 'calculate']);
         Route::post('/overtime-requests/{selfServiceRequest}/approve', [OvertimeRequestController::class, 'approve']);
         Route::post('/overtime-requests/{selfServiceRequest}/reject', [OvertimeRequestController::class, 'reject']);
+    });
+
+    // --- Rekap Lembur (desain v2: hanya lembur disetujui) -------------------------------------------
+    // /summary & /export didaftarkan SEBELUM /{employee}.
+    Route::middleware('can:lembur.rekap')->group(function () {
+        Route::get('/overtime-recap', [OvertimeRecapController::class, 'index']);
+        Route::get('/overtime-recap/summary', [OvertimeRecapController::class, 'summary']);
+        Route::get('/overtime-recap/export', [OvertimeRecapController::class, 'export']);
+        Route::get('/overtime-recap/{employee}', [OvertimeRecapController::class, 'show'])->middleware('sub-unit');
     });
 });
 

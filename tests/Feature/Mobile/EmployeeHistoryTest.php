@@ -1,0 +1,153 @@
+<?php
+
+namespace Tests\Feature\Mobile;
+
+use App\Enums\AttendanceCode;
+use App\Enums\AttendanceSource;
+use App\Enums\EmploymentStatus;
+use App\Enums\PayrollPeriodStatus;
+use App\Models\AttendanceDay;
+use App\Models\AttendanceEvent;
+use App\Models\Employee;
+use App\Models\PayrollPeriod;
+use App\Models\PayrollSnapshotRow;
+use App\Models\SubUnit;
+use App\Models\User;
+use App\Models\WellbeingNote;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+/**
+ * Riwayat absensi & upah per karyawan (desain v2 Bagian F).
+ */
+class EmployeeHistoryTest extends TestCase
+{
+    use MobileTestHelpers, RefreshDatabase;
+
+    private SubUnit $kertamanah;
+
+    private Employee $siti;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->travelTo('2026-11-05 10:00:00');
+        $this->kertamanah = SubUnit::factory()->create(['name' => 'Kebun Kertamanah']);
+        $this->siti = $this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Siti'], assignment: ['start_date' => '2026-01-01']);
+        $this->workGroupWithSchedule($this->kertamanah, [$this->siti], ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-06']);
+
+        AttendanceEvent::query()->create([
+            'employee_id' => $this->siti->id, 'event_type' => 'clock_in', 'work_date' => '2026-11-02', 'occurred_at' => '2026-11-02 07:55:00',
+            'device_time' => '2026-11-02 07:55:00', 'status' => 'accepted', 'is_valid' => false, 'attendance_mode' => 'regular',
+            'distance_m' => 300, 'accuracy_m' => 20, 'mood' => 'senang', 'device_name' => 'Redmi',
+        ]);
+        WellbeingNote::query()->create([
+            'employee_id' => $this->siti->id, 'sub_unit_id' => $this->kertamanah->id, 'event_type' => 'clock_in', 'mood' => 'senang',
+            'text' => 'Rahasia', 'is_anonymous' => false, 'received_date' => '2026-11-02', 'received_part_of_day' => 'pagi', 'status' => 'new',
+        ]);
+        AttendanceDay::query()->create([
+            'employee_id' => $this->siti->id, 'date' => '2026-11-02', 'status_code' => AttendanceCode::Work->value,
+            'clock_in_at' => '2026-11-02 07:55:00', 'late_minutes' => 0, 'source' => AttendanceSource::Mobile->value,
+        ]);
+        AttendanceDay::query()->create([
+            'employee_id' => $this->siti->id, 'date' => '2026-11-03', 'status_code' => AttendanceCode::Work->value,
+            'clock_in_at' => '2026-11-03 08:20:00', 'late_minutes' => 20, 'source' => AttendanceSource::Mobile->value,
+        ]);
+    }
+
+    public function test_attendance_calendar_records_and_day_detail(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+
+        $calendar = $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-calendar?month=2026-11")
+            ->assertOk()
+            ->assertJsonPath('data.has_attendance_feature', true)
+            ->assertJsonPath('data.employee.sub_unit.name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.summary.present', 2)
+            ->assertJsonPath('data.summary.late', 1)
+            ->assertJsonPath('data.summary.outside_area', 1)
+            ->assertJsonPath('data.summary.absent', 1)
+            ->json('data.days');
+        $days = collect($calendar)->keyBy('date');
+        $this->assertSame('outside_area', $days['2026-11-02']['status']);
+        $this->assertSame('late', $days['2026-11-03']['status']);
+        $this->assertSame('absent', $days['2026-11-04']['status']);
+        $this->assertTrue($days['2026-11-05']['is_today']);
+        $this->assertSame('upcoming', $days['2026-11-06']['status']);
+        $this->assertSame('off', $days['2026-11-01']['status']);
+
+        $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records?date_from=2026-11-01&date_to=2026-11-05")
+            ->assertOk()
+            ->assertJsonPath('data.summary', ['work_days' => 3, 'present' => 2, 'late' => 1, 'outside_area' => 1, 'permit_sick_leave' => 0, 'absent' => 1])
+            ->assertJsonMissingPath('data.items.0.employee')
+            ->assertJsonPath('data.items.0.date', '2026-11-04');
+
+        $detail = $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records/2026-11-02")
+            ->assertOk()
+            ->assertJsonPath('data.clock_in.distance_m', 300)
+            ->assertJsonPath('data.clock_in.device_name', 'Redmi')
+            ->assertJsonPath('data.mood.clock_in', 'senang')
+            ->assertJsonPath('data.source', 'mobile');
+        $this->assertStringNotContainsString('Rahasia', $detail->getContent());
+
+        $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records/2026-11-10")->assertNotFound();
+    }
+
+    public function test_permanent_employee_has_no_attendance_feature(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+        $tetap = $this->employeeWithAssignment($this->kertamanah, EmploymentStatus::cases()[0]->value === EmploymentStatus::Casual->value ? EmploymentStatus::cases()[1]->value : EmploymentStatus::cases()[0]->value);
+        if ($tetap->hasDailyWage()) {
+            $this->markTestSkipped('Status kepegawaian pertama ternyata berupah harian.');
+        }
+
+        $this->getJson("/api/v1/employees/{$tetap->id}/attendance-calendar?month=2026-11")
+            ->assertOk()
+            ->assertJsonPath('data.has_attendance_feature', false)
+            ->assertJsonPath('data.days', []);
+    }
+
+    public function test_payroll_history_uses_locked_snapshot_and_hides_amounts_without_payroll_ability(): void
+    {
+        PayrollPeriod::query()->create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked, 'locked_at' => now()]);
+        PayrollSnapshotRow::query()->create([
+            'period' => '2026-10', 'employee_id' => $this->siti->id, 'name' => 'Siti', 'employment_status' => 'Karyawan Casual',
+            'bank_name' => 'Bank Mandiri', 'account_number' => '1234567894821', 'wage_type' => 'Harian', 'payroll_group_name' => 'Casual Kebun',
+            'hke' => 22, 'present_days' => 21, 'base_pay' => 4250000, 'regular_overtime_pay' => 270200, 'overtime_pay' => 270200,
+            'gross' => 4520200, 'bpjs' => 170000, 'deductions_total' => 170000, 'net' => 4350200,
+        ]);
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history?month_from=2026-10&month_to=2026-11")
+            ->assertOk()
+            ->assertJsonPath('data.items.1.period', '2026-10')
+            ->assertJsonPath('data.items.1.status', 'locked')
+            ->assertJsonPath('data.items.1.net_pay', 4350200)
+            ->assertJsonPath('data.items.0.status', 'draft')
+            ->assertJsonPath('data.summary.months', 2)
+            ->assertJsonPath('data.employee.bank.account_masked', '•••• 4821');
+
+        $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/trend?year=2026")
+            ->assertOk()
+            ->assertJsonPath('data.months.9.period', '2026-10')
+            ->assertJsonPath('data.months.9.net_pay', 4350200)
+            ->assertJsonPath('data.months.9.is_estimate', false)
+            ->assertJsonPath('data.months.10.is_estimate', true);
+
+        $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/2026-10")
+            ->assertOk()
+            ->assertJsonPath('data.wage_info.work_days', 22)
+            ->assertJsonPath('data.earnings.1', ['label' => 'Lembur Reguler', 'amount' => 270200])
+            ->assertJsonPath('data.net_pay', 4350200);
+
+        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+        $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/2026-10")
+            ->assertOk()
+            ->assertJsonPath('data.net_pay', null);
+        $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-calendar?month=2026-11")->assertOk();
+
+        Sanctum::actingAs(User::factory()->subUnitAdmin(SubUnit::factory()->create())->create());
+        $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-calendar?month=2026-11")->assertForbidden();
+    }
+}

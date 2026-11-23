@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\V1\Dashboard\DashboardController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeExportController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
+use App\Http\Controllers\Api\V1\Employee\EmployeeHistoryController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
 use App\Http\Controllers\Api\V1\Location\AttendanceLocationController;
 use App\Http\Controllers\Api\V1\Mobile\MobileApprovalController;
@@ -139,6 +140,17 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/employees/export', EmployeeExportController::class);
         Route::get('/employees/{employee}/files', EmployeeFileController::class);
         Route::get('/employees/{employee}/status-history', EmployeeStatusHistoryController::class);
+    });
+    // Riwayat absensi & upah per karyawan (desain v2 Bagian F). /trend didaftarkan SEBELUM /{period}.
+    Route::middleware(['can:rekap-hadir.lihat', 'sub-unit'])->group(function () {
+        Route::get('/employees/{employee}/attendance-calendar', [EmployeeHistoryController::class, 'calendar']);
+        Route::get('/employees/{employee}/attendance-records', [EmployeeHistoryController::class, 'records']);
+        Route::get('/employees/{employee}/attendance-records/{date}', [EmployeeHistoryController::class, 'day']);
+    });
+    Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
+        Route::get('/employees/{employee}/payroll-history', [EmployeeHistoryController::class, 'payroll']);
+        Route::get('/employees/{employee}/payroll-history/trend', [EmployeeHistoryController::class, 'trend']);
+        Route::get('/employees/{employee}/payroll-history/{period}', [EmployeeHistoryController::class, 'period']);
     });
     Route::apiResource('employees', EmployeeController::class)
         ->middleware('sub-unit')

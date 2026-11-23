@@ -14,7 +14,6 @@ use App\Services\Employee\EmployeeIdentity;
 use App\Services\Mobile\EmployeeContext;
 use App\Support\LocalTime;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 
 /**
  * RIWAYAT ABSENSI SATU KARYAWAN (desain v2 Bagian F): kalender bulanan, daftar per tanggal, dan detail satu tanggal.
@@ -120,7 +119,8 @@ class EmployeeAttendanceHistory
             if (($item['clock_in']['note']['code'] ?? null) === 'late') {
                 $summary['late']++;
             }
-            if (in_array(AttendanceFlag::OutsideArea->value, $item['flags'], true)) {
+            if (in_array(AttendanceFlag::OutsideArea->value, $item['flags'], true)
+                || ($item['clock_in']['inside_area'] ?? null) === false || ($item['clock_out']['inside_area'] ?? null) === false) {
                 $summary['outside_area']++;
             }
         }

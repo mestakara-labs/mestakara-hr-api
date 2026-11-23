@@ -62,6 +62,10 @@ enum AuditEntity: string
     case LeaveType = 'jenis-izin-cuti';
     case SelfServiceSetting = 'aturan-pengajuan';
     case SelfServiceRequest = 'pengajuan';
+    /** Approval Lembur (pengajuan lembur dari aplikasi): disetujui, disesuaikan, ditolak. */
+    case OvertimeRequest = 'lembur';
+    /** Absen manual oleh atasan / admin: dibuat, dibatalkan. */
+    case ManualAttendance = 'absen-manual';
 
     public function label(): string
     {
@@ -108,6 +112,8 @@ enum AuditEntity: string
             self::LeaveType => 'Jenis Izin & Cuti',
             self::SelfServiceSetting => 'Aturan Pengajuan',
             self::SelfServiceRequest => 'Pengajuan',
+            self::OvertimeRequest => 'Lembur',
+            self::ManualAttendance => 'Absen Manual',
         };
     }
 

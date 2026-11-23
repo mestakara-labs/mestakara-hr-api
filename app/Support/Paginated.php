@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 
 /**
@@ -35,6 +36,31 @@ final class Paginated
         $paginator = $query->paginate($size, ['*'], 'page', max((int) ($page ?: 1), 1));
 
         return ['items' => $paginator->getCollection()->map($map)->values()->all(), 'meta' => [
+            'current_page' => $paginator->currentPage(),
+            'per_page' => $paginator->perPage(),
+            'total' => $paginator->total(),
+            'last_page' => $paginator->lastPage(),
+            ...$extraMeta,
+        ]];
+    }
+
+    /**
+     * Paginasi query builder biasa (bukan Eloquent), mis. gabungan UNION. Item = baris mentah (stdClass); pemanggil
+     * mengubahnya sendiri.
+     *
+     * @param  array<string, mixed>  $extraMeta
+     * @return array{items: list<mixed>, meta: array<string, mixed>}
+     */
+    public static function ofQuery(QueryBuilder $query, mixed $perPage, mixed $page, array $extraMeta = []): array
+    {
+        if ($perPage === 'all') {
+            return self::ofCollection($query->get(), 'all', 1, $extraMeta);
+        }
+
+        $size = min(max((int) ($perPage ?: self::DEFAULT_PER_PAGE), 1), self::MAX_PER_PAGE);
+        $paginator = $query->paginate($size, ['*'], 'page', max((int) ($page ?: 1), 1));
+
+        return ['items' => $paginator->getCollection()->values()->all(), 'meta' => [
             'current_page' => $paginator->currentPage(),
             'per_page' => $paginator->perPage(),
             'total' => $paginator->total(),

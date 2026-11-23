@@ -36,6 +36,9 @@ enum UserRole: string
                 Ability::MobileAccountView,
                 Ability::MobileAccountAssist,
                 Ability::FlaggedAttendanceReview,
+                Ability::OvertimeRecap,
+                Ability::ManualAttendanceManage,
+                Ability::AttendanceRecapView,
             ],
         };
     }

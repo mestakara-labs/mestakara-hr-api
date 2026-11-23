@@ -38,8 +38,6 @@ return [
         'refresh_grace_minutes' => (int) env('HR_MOBILE_REFRESH_GRACE_MINUTES', 5),
         // Versi aplikasi minimum; HP dengan app_version lebih rendah dihitung "aplikasi usang" di ringkasan Akun & Perangkat.
         'min_app_version' => env('HR_MOBILE_MIN_APP_VERSION', '1.0.3'),
-        // Toleransi terlambat / pulang cepat (menit) untuk keterangan Rekap Daftar Hadir.
-        'late_tolerance_minutes' => (int) env('HR_MOBILE_LATE_TOLERANCE_MINUTES', 10),
     ],
 
     // Ambang "Lokasi Perlu Ditinjau" (keputusan pemilik 23 Nov 2026). Hanya lokasi aktif yang bisa perlu ditinjau.

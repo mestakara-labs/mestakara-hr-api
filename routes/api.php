@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Activation\EmployeeActivationController;
 use App\Http\Controllers\Api\V1\Assignment\PositionAssignmentController;
 use App\Http\Controllers\Api\V1\Assignment\SupervisorController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceImportController;
+use App\Http\Controllers\Api\V1\Attendance\AttendanceRecordController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\FlaggedAttendanceController;
@@ -330,6 +331,13 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/flagged-attendances/summary', [FlaggedAttendanceController::class, 'summary']);
         Route::post('/flagged-attendances/review', [FlaggedAttendanceController::class, 'review']);
         Route::post('/flagged-attendances/direct-correction', [FlaggedAttendanceController::class, 'directCorrection']);
+    });
+
+    // --- Rekap Daftar Hadir (desain v2: semua absen, satu baris per karyawan per tanggal) ------------
+    Route::middleware('can:rekap-hadir.lihat')->group(function () {
+        Route::get('/attendance-records', [AttendanceRecordController::class, 'index']);
+        Route::get('/attendance-records/summary', [AttendanceRecordController::class, 'summary']);
+        Route::get('/attendance-records/export', [AttendanceRecordController::class, 'export']);
     });
 
     // --- Mood & Curhat (isi curhat hanya Admin SDM) ------------------------------------------

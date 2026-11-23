@@ -53,4 +53,16 @@ enum Ability: string
     case SelfServiceVerify = 'pengajuan.verifikasi';
     /** Jenis Izin & Cuti, Aturan Pengajuan, Rekap Izin & Cuti, Slip Upah di Aplikasi. */
     case SelfServiceConfigure = 'layanan-mandiri.atur';
+
+    // --- Web admin desain v2 ---
+    /** Approval Lembur: lihat, setujui, tolak, setujui massal (khusus Superadmin). */
+    case OvertimeApproval = 'lembur.approval';
+    /** Ubah jam lembur yang disetujui (khusus Superadmin). */
+    case OvertimeAdjust = 'lembur.sesuaikan';
+    /** Rekap Lembur + ekspor (Admin Sub Unit: sub unitnya). */
+    case OvertimeRecap = 'lembur.rekap';
+    /** Tambah Absen Karyawan oleh admin (per karyawan / per regu) dan batalkan (Admin Sub Unit: karyawan sub unitnya). */
+    case ManualAttendanceManage = 'absen-manual.kelola';
+    /** Rekap Daftar Hadir & detail absensi karyawan (Admin Sub Unit: sub unit pada tanggal absen). */
+    case AttendanceRecapView = 'rekap-hadir.lihat';
 }

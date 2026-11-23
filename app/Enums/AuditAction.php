@@ -15,6 +15,12 @@ enum AuditAction: string
     case Login = 'login';
     /** Unggah absensi / lembur / rekomendasi Lembur DW: satu entri ringkas per unggahan, bukan per sel. */
     case Uploaded = 'diunggah';
+    /** Approval Lembur: disetujui apa adanya / disetujui dengan jam disesuaikan / ditolak. */
+    case Approved = 'disetujui';
+    case Adjusted = 'disesuaikan';
+    case Rejected = 'ditolak';
+    /** Absen manual dibatalkan. */
+    case Cancelled = 'dibatalkan';
 
     /** @return list<string> */
     public static function values(): array

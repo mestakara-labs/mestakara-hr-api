@@ -84,6 +84,8 @@ class AttendanceRecordTest extends TestCase
         $this->assertFalse($first['clock_in']['inside_area']);
         $this->assertSame(['outside_area'], $first['flags']);
         $this->assertSame('pending', $first['review']['status']);
+        $this->assertSame('pending', $first['review']['events'][0]['status']);
+        $this->assertSame($first['clock_in']['event_id'], $first['review']['events'][0]['id']);
         $this->assertSame('self', $first['recorded_by']['type']);
         $this->assertSame('Kebun Kertamanah', $first['employee']['sub_unit']['name']);
         $this->assertSame('08:00', $first['shift']['start']);
@@ -102,6 +104,9 @@ class AttendanceRecordTest extends TestCase
         $this->getJson('/api/v1/attendance-records?'.self::RANGE.'&clock_in_note=absent')->assertJsonPath('data.meta.total', 1);
         $this->getJson('/api/v1/attendance-records?'.self::RANGE."&sub_unit_id={$this->malabar->id}")->assertJsonPath('data.meta.total', 1);
         $this->getJson('/api/v1/attendance-records?'.self::RANGE.'&search=budi')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/attendance-records?'.self::RANGE."&sub_unit_ids[]={$this->malabar->id}")->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/attendance-records?'.self::RANGE.'&work_group_name[]=Regu%20Tidak%20Ada')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/attendance-records?'.self::RANGE.'&sort=-clockInDistance')->assertOk()->assertJsonPath('data.items.0.clock_in.distance_m', 312);
     }
 
     public function test_summary_cards_and_ranking(): void

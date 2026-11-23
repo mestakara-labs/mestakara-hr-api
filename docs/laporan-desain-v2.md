@@ -109,7 +109,11 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 
 ### E1. Rekap Daftar Hadir (`rekap-hadir.lihat`)
 - `GET /attendance-records` — `date_from`, `date_to` wajib (maks. 92 hari). Baris = semua `attendance_days` + jadwal kerja yang
-  sudah lewat tanpa absen (tidak hadir). Saringan kolom boleh `x[]=` atau `x=a,b`. Item sesuai kontrak; tambahan:
+  sudah lewat tanpa absen (tidak hadir). Saringan kolom boleh `x[]=` atau `x=a,b`: `position_title[]`, `sub_unit_ids[]`
+  (sub unit lain = 403 untuk Admin Sub Unit), `placement_object_name[]`, `work_group_name[]`, `placement_object_id[]`, `mode[]`,
+  `clock_in_note[]`, `clock_out_note[]`, `flags[]`, `recorded_by[]`, `review_status[]`. `sort` = `employee|date|clockInDistance|
+  clockOutDistance` (`-` turun; nama snake_case lama tetap diterima). `review` = `{ status, events: [{ id, status }],
+  flagged_event_ids (lama) }`. Item sesuai kontrak; tambahan:
   `id` = id `attendance_days` (atau `"{employee_id}|{date}"` untuk hari tidak hadir), `attendance_code` null untuk tidak hadir,
   `clock_in.note.code = absent` untuk tidak hadir. `distance_m/accuracy_m/inside_area` null untuk absen oleh atasan, dinas luar,
   manual, dan unggah Excel.

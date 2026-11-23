@@ -40,7 +40,8 @@ class AttendanceRecords
 
     public const RECORDERS = ['self', 'supervisor', 'admin'];
 
-    public const SORTS = ['employee', 'date', 'clock_in_distance', 'clock_out_distance'];
+    /** clockInDistance / clockOutDistance = nama dari front end; clock_in_distance / clock_out_distance tetap diterima. */
+    public const SORTS = ['employee', 'date', 'clockInDistance', 'clockOutDistance', 'clock_in_distance', 'clock_out_distance'];
 
     private const NOTE_LABELS = [
         'on_time' => 'Tepat Waktu', 'late' => 'Terlambat', 'early_leave' => 'Pulang Cepat',
@@ -108,6 +109,23 @@ class AttendanceRecords
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment
                 ->join('positions as p', 'p.id', '=', 'pa.position_id')
                 ->whereIn('p.title', $filters['position_title']));
+        }
+        if (($filters['sub_unit_ids'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->whereIn('pa.sub_unit_id', $filters['sub_unit_ids']));
+        }
+        if (($filters['placement_object_name'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (Builder $assignment) => $assignment
+                ->join('placement_objects as po', 'po.id', '=', 'pa.placement_object_id')
+                ->whereIn('po.name', $filters['placement_object_name']));
+        }
+        if (($filters['work_group_name'] ?? []) !== []) {
+            $query->whereExists(fn (Builder $member) => $member->select(DB::raw(1))
+                ->from('work_group_members as wgn')
+                ->join('work_groups as wg', 'wg.id', '=', 'wgn.work_group_id')
+                ->whereColumn('wgn.employee_id', 'r.employee_id')
+                ->whereIn('wg.name', $filters['work_group_name'])
+                ->whereRaw('DATE(wgn.start_date) <= r.work_date')
+                ->where(fn (Builder $end) => $end->whereNull('wgn.end_date')->orWhereRaw('DATE(wgn.end_date) >= r.work_date')));
         }
         if (($filters['placement_object_id'] ?? []) !== []) {
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment->whereIn('pa.placement_object_id', $filters['placement_object_id']));
@@ -387,7 +405,11 @@ class AttendanceRecords
     private function orderBy(Builder $query, string $sort): void
     {
         $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
-        $field = ltrim($sort, '-');
+        $field = match (ltrim($sort, '-')) {
+            'clockInDistance' => 'clock_in_distance',
+            'clockOutDistance' => 'clock_out_distance',
+            default => ltrim($sort, '-'),
+        };
 
         match ($field) {
             'employee' => $query->orderBy('e.name', $direction)->orderBy('r.work_date', 'desc'),
@@ -451,6 +473,8 @@ class AttendanceRecords
             'manual_attendance_id' => $source === AttendanceSource::Manual ? $manual?->id : null,
             'review' => $worst === null ? null : [
                 'status' => $worst,
+                // Status per absen bertanda: FE mengirim id yang pending ke /flagged-attendances/review.
+                'events' => $flagged->map(fn (AttendanceEvent $event) => ['id' => $event->id, 'status' => $event->review->status->value])->values()->all(),
                 'flagged_event_ids' => $flagged->pluck('id')->values()->all(),
             ],
         ];

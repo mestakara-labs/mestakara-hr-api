@@ -180,7 +180,7 @@ class SelfServicePresenter
     }
 
     /** @return array{name: string, decision: ?string, decided_at: ?string}|null */
-    private function supervisorOf(SelfServiceRequest $request): ?array
+    public function supervisorOf(SelfServiceRequest $request): ?array
     {
         if ($request->supervisor_decided_by !== null) {
             $decider = $request->supervisorDecider;
@@ -233,7 +233,7 @@ class SelfServicePresenter
     }
 
     /** @return list<array{step: string, actor_name: ?string, at: ?string, note: ?string, state: string}> */
-    private function timeline(SelfServiceRequest $request): array
+    public function timeline(SelfServiceRequest $request): array
     {
         $supervisorRejected = $request->supervisor_decision === 'rejected';
         $hrDone = $request->hr_decided_at !== null;

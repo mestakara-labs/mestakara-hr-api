@@ -316,6 +316,49 @@ class SelfServiceService
         });
     }
 
+    /**
+     * Approval Lembur oleh Superadmin (desain v2 Bagian C): hanya pending_hr. Membuat baris lembur sumber mobile dengan jam
+     * DISETUJUI ($start–$end), menyimpan jam & biaya disetujui di pengajuan, dan memberi tahu karyawan. Log audit
+     * (entitas lembur) dicatat pemanggil.
+     *
+     * @param  array<string, mixed>  $approval  isian approved_* / biaya / penyesuaian yang disimpan di pengajuan
+     */
+    public function approveOvertime(SelfServiceRequest $request, string $start, string $end, array $approval, ?string $noteForEmployee): SelfServiceRequest
+    {
+        if ($request->type !== SelfServiceType::Overtime || $request->status !== SelfServiceStatus::PendingHr) {
+            throw ValidationException::withMessages(['status' => 'Hanya lembur yang menunggu verifikasi yang bisa disetujui']);
+        }
+        $this->ensurePeriodsOpen($request);
+
+        return DB::transaction(function () use ($request, $start, $end, $approval, $noteForEmployee) {
+            $entry = app(OvertimeEntryService::class)->create(new AttendancePeriod($request->start_date->format('Y-m')), [
+                'employee_id' => $request->employee_id,
+                'overtime_type' => $request->details['overtime_type'] ?? OvertimeType::Regular->value,
+                'date' => $request->start_date->toDateString(),
+                'start_time' => $start,
+                'end_time' => $end,
+                'description' => (string) $request->reason,
+            ]);
+            $entry->update(['source' => OvertimeSource::Mobile]);
+
+            $request->update([
+                ...$approval,
+                'overtime_entry_id' => $entry->id,
+                'status' => SelfServiceStatus::Approved,
+                'hr_decided_by' => auth()->id(),
+                'hr_decided_at' => now(),
+                'note_for_employee' => $noteForEmployee,
+            ]);
+
+            $date = $request->start_date->translatedFormat('j M Y');
+            MobileNotification::toEmployee($request->employee, 'request_approved', 'Lembur disetujui',
+                "Lembur {$date} disetujui {$start}–{$end}.".($noteForEmployee ? " Catatan: {$noteForEmployee}" : ''),
+                ['request_id' => $request->id]);
+
+            return $request;
+        });
+    }
+
     /** Tolak oleh Admin SDM (pending_supervisor maupun pending_hr). */
     public function reject(SelfServiceRequest $request, string $reasonCode, string $reason, ?string $noteForEmployee): SelfServiceRequest
     {

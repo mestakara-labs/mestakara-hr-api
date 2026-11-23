@@ -73,6 +73,7 @@ use App\Http\Controllers\Api\V1\Schedule\WorkGroupController;
 use App\Http\Controllers\Api\V1\Schedule\WorkPatternController;
 use App\Http\Controllers\Api\V1\SelfService\LeaveRecapController;
 use App\Http\Controllers\Api\V1\SelfService\LeaveTypeController;
+use App\Http\Controllers\Api\V1\SelfService\OvertimeRequestController;
 use App\Http\Controllers\Api\V1\SelfService\PayslipController;
 use App\Http\Controllers\Api\V1\SelfService\SelfServiceRequestController;
 use App\Http\Controllers\Api\V1\SelfService\SelfServiceSettingController;
@@ -398,6 +399,17 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/self-service-requests/{selfServiceRequest}/reject', [SelfServiceRequestController::class, 'reject']);
     });
 
+    // --- Approval Lembur (desain v2: lembur dari aplikasi, dipisah dari Approval Izin/Cuti) -------------
+    // /summary & /approve-bulk didaftarkan SEBELUM /{id}. Menyesuaikan jam butuh lembur.sesuaikan (diperiksa di controller).
+    Route::middleware('can:lembur.approval')->group(function () {
+        Route::get('/overtime-requests', [OvertimeRequestController::class, 'index']);
+        Route::get('/overtime-requests/summary', [OvertimeRequestController::class, 'summary']);
+        Route::post('/overtime-requests/approve-bulk', [OvertimeRequestController::class, 'approveBulk']);
+        Route::get('/overtime-requests/{selfServiceRequest}', [OvertimeRequestController::class, 'show']);
+        Route::post('/overtime-requests/{selfServiceRequest}/calculate', [OvertimeRequestController::class, 'calculate']);
+        Route::post('/overtime-requests/{selfServiceRequest}/approve', [OvertimeRequestController::class, 'approve']);
+        Route::post('/overtime-requests/{selfServiceRequest}/reject', [OvertimeRequestController::class, 'reject']);
+    });
 });
 
 /*

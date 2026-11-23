@@ -21,6 +21,8 @@ use Illuminate\Support\Carbon;
     'details', 'status', 'submitted_at', 'supervisor_decision', 'supervisor_decided_by', 'supervisor_decided_at',
     'supervisor_reason', 'supervisor_note', 'supervisor_reminded_at', 'hr_decided_by', 'hr_decided_at', 'hr_note',
     'reject_reason_code', 'reject_reason', 'note_for_employee', 'cancelled_at', 'overtime_entry_id',
+    'approved_start_time', 'approved_end_time', 'approved_minutes', 'requested_cost', 'approved_cost', 'hourly_rate',
+    'adjustment_reason', 'adjusted_by', 'adjusted_at',
 ])]
 class SelfServiceRequest extends Model
 {
@@ -42,6 +44,11 @@ class SelfServiceRequest extends Model
             'supervisor_reminded_at' => 'datetime',
             'hr_decided_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'approved_minutes' => 'integer',
+            'requested_cost' => 'integer',
+            'approved_cost' => 'integer',
+            'hourly_rate' => 'integer',
+            'adjusted_at' => 'datetime',
         ];
     }
 
@@ -84,6 +91,12 @@ class SelfServiceRequest extends Model
     public function hrDecider(): BelongsTo
     {
         return $this->belongsTo(User::class, 'hr_decided_by');
+    }
+
+    /** Superadmin yang menyesuaikan jam lembur yang disetujui. */
+    public function adjuster(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'adjusted_by');
     }
 
     public function clockInEvent(): BelongsTo

@@ -2,11 +2,16 @@
 
 namespace App\Services\Mobile;
 
+use App\Enums\AccountEventType;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\EmploymentStatus;
+use App\Models\AttendanceLocation;
 use App\Models\Employee;
 use App\Models\User;
+use App\Models\UserAccountEvent;
 use App\Models\UserDevice;
+use App\Models\WorkGroupMember;
+use App\Services\Employee\EmployeeIdentity;
 use App\Support\LocalTime;
 use App\Support\SubUnitAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -92,7 +97,7 @@ class MobileAccountDirectory
     /** Relasi yang dibutuhkan row(). */
     public static function relations(): array
     {
-        return ['user.boundDevice', 'user.lastUnboundDevice', 'assignments.position', 'assignments.subUnit'];
+        return ['user.boundDevice', 'user.lastUnboundDevice', ...EmployeeIdentity::RELATIONS];
     }
 
     /**
@@ -109,14 +114,10 @@ class MobileAccountDirectory
         $lastUnbound = $user?->lastUnboundDevice;
 
         return [
+            // Bentuk seragam desain v2 (Bagian A) + active_status & sub_unit_name (bentuk lama, tetap dikirim).
             'employee' => [
-                'id' => $employee->id,
-                'name' => $employee->name,
-                'nik' => $employee->nik,
-                'registration_number' => $employee->registration_number,
-                'employment_status' => $employee->employment_status,
+                ...EmployeeIdentity::of($employee),
                 'active_status' => $employee->active_status,
-                'position_title' => $main?->position?->title,
                 'sub_unit_name' => $main?->subUnit?->name,
             ],
             'account' => $user === null ? null : [
@@ -147,7 +148,9 @@ class MobileAccountDirectory
     /**
      * Ringkasan di atas daftar (cakupan sub unit ikut berlaku).
      *
-     * @return array{active_accounts: int, active_employees: int, casual_without_account: int, bound_devices: int, never_logged_in: int, pending_events: array{count: int, devices: int}}
+     * Field desain v2: active_by_status, inactive_accounts, casual, devices, needs_help.
+     *
+     * @return array<string, mixed>
      */
     public function summary(): array
     {
@@ -155,6 +158,19 @@ class MobileAccountDirectory
         $users = fn () => User::query()->whereNotNull('employee_id')->whereIn('employee_id', $employees()->select('id'));
         $boundDevices = fn () => UserDevice::query()->whereNull('unbound_at')->whereIn('user_id', $users()->where('is_active', true)->select('id'));
 
+        return [
+            ...$this->legacySummary($employees, $users, $boundDevices),
+            'active_by_status' => $this->activeByStatus($employees),
+            'inactive_accounts' => $users()->where('is_active', false)->count(),
+            'casual' => $this->casualReadiness($employees),
+            'devices' => $this->devices($users, $boundDevices),
+            'needs_help' => $this->needsHelp($users, $boundDevices),
+        ];
+    }
+
+    /** @return array{active_accounts: int, active_employees: int, casual_without_account: int, bound_devices: int, never_logged_in: int, pending_events: array{count: int, devices: int}} */
+    private function legacySummary(\Closure $employees, \Closure $users, \Closure $boundDevices): array
+    {
         return [
             'active_accounts' => $users()->where('is_active', true)->count(),
             'active_employees' => $employees()->where('active_status', EmployeeActiveStatus::Active->value)->count(),
@@ -169,6 +185,102 @@ class MobileAccountDirectory
                 'count' => (int) $boundDevices()->sum('pending_events_count'),
                 'devices' => $boundDevices()->where('pending_events_count', '>', 0)->count(),
             ],
+        ];
+    }
+
+    /**
+     * Akun berstatus "active" (aktif + HP terikat) per status kepegawaian, terbanyak dulu.
+     *
+     * @return list<array{label: string, count: int}>
+     */
+    private function activeByStatus(\Closure $employees): array
+    {
+        return $employees()
+            ->whereHas('user', fn (Builder $user) => $user->where('is_active', true)->whereHas('devices', fn (Builder $devices) => $devices->whereNull('unbound_at')))
+            ->whereNotNull('employment_status')
+            ->groupBy('employment_status')
+            ->selectRaw('employment_status, COUNT(*) as total')
+            ->get()
+            ->map(fn (Employee $row) => ['label' => (string) $row->employment_status, 'count' => (int) $row->getAttribute('total')])
+            ->sortBy([['count', 'desc'], ['label', 'asc']])
+            ->values()
+            ->all();
+    }
+
+    /** @return array{total: int, ready: int, never_logged_in: int, without_account: int, in_groups_without_location: int} */
+    private function casualReadiness(\Closure $employees): array
+    {
+        $casual = fn () => $employees()
+            ->where('employment_status', EmploymentStatus::Casual->value)
+            ->where('active_status', EmployeeActiveStatus::Active->value);
+        $today = LocalTime::today()->toDateString();
+        $groupsWithLocation = AttendanceLocation::query()->active()->join('work_group_locations', 'work_group_locations.attendance_location_id', '=', 'attendance_locations.id')
+            ->select('work_group_locations.work_group_id');
+        $activeMemberships = fn () => WorkGroupMember::query()
+            ->whereDate('start_date', '<=', $today)
+            ->where(fn (Builder $end) => $end->whereNull('end_date')->orWhereDate('end_date', '>=', $today));
+        $coveredIds = $activeMemberships()->whereIn('work_group_id', $groupsWithLocation)->select('employee_id');
+
+        return [
+            'total' => $casual()->count(),
+            'ready' => $casual()->whereHas('user', fn (Builder $user) => $user->where('is_active', true)
+                ->whereHas('devices', fn (Builder $devices) => $devices->whereNull('unbound_at')))->count(),
+            'never_logged_in' => $casual()->whereHas('user', fn (Builder $user) => $user->where('is_active', true)->whereDoesntHave('devices'))->count(),
+            'without_account' => $casual()->whereDoesntHave('user')->count(),
+            'in_groups_without_location' => $casual()
+                ->whereIn('id', $activeMemberships()->select('employee_id'))
+                ->whereNotIn('id', $coveredIds)
+                ->count(),
+        ];
+    }
+
+    /** @return array{android_14_plus: int, android_11_13: int, android_10_below: int, outdated_app: int, min_app_version: string, changed_this_month: int} */
+    private function devices(\Closure $users, \Closure $boundDevices): array
+    {
+        $minVersion = (string) config('hr.mobile.min_app_version', '1.0.3');
+        $counts = ['android_14_plus' => 0, 'android_11_13' => 0, 'android_10_below' => 0, 'outdated_app' => 0];
+        foreach ($boundDevices()->get(['os_version', 'app_version']) as $device) {
+            if (preg_match('/(\d+)/', (string) $device->os_version, $match) === 1) {
+                $major = (int) $match[1];
+                $counts[match (true) {
+                    $major >= 14 => 'android_14_plus',
+                    $major >= 11 => 'android_11_13',
+                    default => 'android_10_below',
+                }]++;
+            }
+            if (filled($device->app_version) && version_compare((string) $device->app_version, $minVersion, '<')) {
+                $counts['outdated_app']++;
+            }
+        }
+
+        return [
+            ...$counts,
+            'min_app_version' => $minVersion,
+            'changed_this_month' => UserAccountEvent::query()
+                ->where('event', AccountEventType::DeviceUnbound->value)
+                ->where('created_at', '>=', LocalTime::today()->startOfMonth())
+                ->whereIn('user_id', $users()->select('id'))
+                ->distinct()
+                ->count('user_id'),
+        ];
+    }
+
+    /** @return array{total: int, not_logged_in_7_days: int, awaiting_device: int, pending_events: int} */
+    private function needsHelp(\Closure $users, \Closure $boundDevices): array
+    {
+        $notLoggedIn = $users()->where('is_active', true)->whereDoesntHave('devices')
+            ->where('created_at', '<', now()->subDays(7))->pluck('id');
+        $awaiting = $users()->where('is_active', true)
+            ->whereDoesntHave('devices', fn (Builder $devices) => $devices->whereNull('unbound_at'))
+            ->whereHas('devices', fn (Builder $devices) => $devices->whereNotNull('unbound_at'))
+            ->pluck('id');
+        $pending = $boundDevices()->where('pending_events_count', '>', 0)->pluck('user_id');
+
+        return [
+            'total' => $notLoggedIn->merge($awaiting)->merge($pending)->unique()->count(),
+            'not_logged_in_7_days' => $notLoggedIn->count(),
+            'awaiting_device' => $awaiting->count(),
+            'pending_events' => $pending->unique()->count(),
         ];
     }
 

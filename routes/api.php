@@ -298,6 +298,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     Route::middleware('can:akun-mobile.lihat')->group(function () {
         Route::get('/mobile-accounts', [MobileAccountController::class, 'index']);
         Route::get('/mobile-accounts/summary', [MobileAccountController::class, 'summary']);
+        Route::get('/mobile-accounts/export', [MobileAccountController::class, 'export']);
     });
     Route::middleware('can:akun-mobile.kelola')->group(function () {
         Route::post('/mobile-accounts', [MobileAccountController::class, 'store']);

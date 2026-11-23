@@ -69,6 +69,59 @@ class MobileAccountTest extends TestCase
             ->assertJsonPath('data.never_logged_in', 1);
     }
 
+    public function test_list_uses_uniform_employee_shape_and_summary_has_design_v2_cards(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $this->actingAsAdminSdm();
+        $ani = $this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Ani']);
+        $aniUser = $this->mobileAccount($ani, ['username' => 'ani']);
+        UserDevice::query()->create([
+            'user_id' => $aniUser->id, 'device_id' => 'hp-ani', 'name' => 'Redmi', 'bound_at' => now(),
+            'os_version' => '14', 'app_version' => '1.0.2', 'pending_events_count' => 2,
+        ]);
+        $budi = $this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Budi']);
+        $budiUser = $this->mobileAccount($budi, ['username' => 'budi']);
+        UserDevice::query()->create([
+            'user_id' => $budiUser->id, 'device_id' => 'hp-budi', 'name' => 'Oppo', 'bound_at' => now()->subMonth(), 'unbound_at' => now()->subDay(),
+        ]);
+        $this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Cici']);
+
+        $this->getJson('/api/v1/mobile-accounts?search=Ani')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.employee.sub_unit.name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.items.0.employee.sub_unit_name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.items.0.employee.photo_url', null)
+            ->assertJsonStructure(['data' => ['items' => [['employee' => [
+                'id', 'name', 'photo_url', 'nik', 'registration_number', 'employment_status', 'position_title', 'division_name',
+                'sub_unit', 'placement_object_name', 'work_group_name',
+            ]]]]]);
+
+        $this->getJson('/api/v1/mobile-accounts/summary')
+            ->assertOk()
+            ->assertJsonPath('data.active_by_status', [['label' => EmploymentStatus::Casual->value, 'count' => 1]])
+            ->assertJsonPath('data.inactive_accounts', 0)
+            ->assertJsonPath('data.casual.total', 3)
+            ->assertJsonPath('data.casual.ready', 1)
+            ->assertJsonPath('data.casual.without_account', 1)
+            ->assertJsonPath('data.devices.android_14_plus', 1)
+            ->assertJsonPath('data.devices.outdated_app', 1)
+            ->assertJsonPath('data.devices.min_app_version', '1.0.3')
+            ->assertJsonPath('data.needs_help.awaiting_device', 1)
+            ->assertJsonPath('data.needs_help.pending_events', 1)
+            ->assertJsonPath('data.needs_help.total', 2);
+
+        $response = $this->get('/api/v1/mobile-accounts/export')->assertOk();
+        $this->assertStringContainsString('Akun & Perangkat - 2026-11-20.xlsx', (string) $response->headers->get('Content-Disposition'));
+    }
+
+    public function test_sub_unit_admin_exports_only_own_sub_unit_accounts(): void
+    {
+        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+
+        $this->get('/api/v1/mobile-accounts/export')->assertOk();
+        $this->get("/api/v1/mobile-accounts/export?sub_unit_id={$this->malabar->id}")->assertForbidden();
+    }
+
     public function test_create_account_copies_identifiers_and_is_audited_as_mobile_account(): void
     {
         $this->actingAsAdminSdm();

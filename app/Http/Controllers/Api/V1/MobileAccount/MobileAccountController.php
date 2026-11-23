@@ -21,14 +21,17 @@ use App\Support\ApiResponse;
 use App\Support\LocalTime;
 use App\Support\Paginated;
 use App\Support\SubUnitAccess;
+use App\Support\TableWorkbook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * Menu AKUN & PERANGKAT (web admin, Bagian A). Satu akun per karyawan; akun tanpa peran = hanya aplikasi mobile.
  *
  *   GET  /mobile-accounts                         daftar per karyawan (akun.mobile.lihat)
  *   GET  /mobile-accounts/summary                 ringkasan
+ *   GET  /mobile-accounts/export                  file Excel daftar (query sama dengan daftar)
  *   GET  /mobile-accounts/{user}                  detail akun
  *   POST /mobile-accounts                         buat akun (akun-mobile.kelola)
  *   POST /mobile-accounts/bulk                    buat akun massal, kata sandi acak (akun-mobile.kelola)
@@ -56,6 +59,40 @@ class MobileAccountController extends Controller
         return ApiResponse::success(
             Paginated::of($query, $request->input('per_page'), $request->input('page'), fn (Employee $employee) => $directory->row($employee)),
             'Daftar akun & perangkat.',
+        );
+    }
+
+    /**
+     * Ekspor Akun & Perangkat (Excel)
+     *
+     * Kolom sama dengan tabel web, query sama dengan daftar (tanpa paginasi). Mengirim file .xlsx; nama file di header
+     * Content-Disposition.
+     */
+    public function export(MobileAccountIndexRequest $request, MobileAccountDirectory $directory): BinaryFileResponse
+    {
+        $statusLabels = [
+            'active' => 'Aktif', 'never_logged_in' => 'Belum Pernah Login', 'awaiting_device' => 'Menunggu HP Baru', 'inactive' => 'Nonaktif',
+        ];
+        $rows = $directory->query($request->filters())->with(MobileAccountDirectory::relations())->lazy(200)
+            ->map(function (Employee $employee) use ($directory, $statusLabels) {
+                $row = $directory->row($employee);
+
+                return [
+                    $row['employee']['name'], $row['employee']['nik'], $row['employee']['registration_number'],
+                    $row['account']['email'] ?? null, $row['account']['username'] ?? null, $row['employee']['position_title'],
+                    $row['employee']['sub_unit']['name'] ?? null, $row['employee']['placement_object_name'], $row['employee']['employment_status'],
+                    $row['device']['name'] ?? null,
+                    $row['account'] === null ? 'Belum Punya Akun' : ($statusLabels[$row['account']['status']] ?? $row['account']['status']),
+                ];
+            });
+        $today = LocalTime::today();
+
+        return TableWorkbook::download(
+            "Akun & Perangkat - {$today->format('Y-m-d')}.xlsx",
+            'Akun & Perangkat',
+            'Per tanggal '.$today->format('d-m-Y'),
+            ['Karyawan', 'NIK', 'No. Registrasi', 'Email', 'Username', 'Jabatan', 'Subunit', 'Objek Penempatan', 'Status', 'Perangkat Terikat', 'Status Akun'],
+            $rows,
         );
     }
 

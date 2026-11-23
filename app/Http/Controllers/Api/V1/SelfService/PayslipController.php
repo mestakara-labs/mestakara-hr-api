@@ -10,18 +10,21 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollSnapshotRow;
 use App\Models\PayslipReceipt;
 use App\Models\User;
+use App\Services\Employee\EmployeeIdentity;
 use App\Services\SelfService\PayslipService;
 use App\Support\ApiResponse;
 use App\Support\Paginated;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 /**
  * SLIP UPAH DI APLIKASI (Bagian F6, layanan-mandiri.atur; angka upah hanya untuk upah.kelola).
  *
  *   GET  /payslips?period=&search=&status=published|opened|downloaded|no_account&page=&per_page=
- *        item: { employee, net_pay | null, bank: {name, account_masked}, status, opened_at, downloaded_at }
+ *        item: { employee (bentuk seragam Bagian A, pada akhir periode), payroll_group_name, net_pay | null,
+ *                bank: {name, account_masked}, status, published_at, opened_at, downloaded_at }
  *   GET  /payslips/summary?period=     { period, locked, published, locked_at, opened, downloaded, no_account }
  *   GET  /payslips/{period}/{employee} rincian slip seperti di HP (angka null tanpa upah.kelola)
  *   POST /payslips/{period}/publish    terbitkan manual (bila terbit otomatis dimatikan)
@@ -48,7 +51,7 @@ class PayslipController extends Controller
         $withPay = $request->user()->hasAbility(Ability::PayrollManage);
 
         $query = PayslipReceipt::query()
-            ->with('employee.user')
+            ->with(['employee.user', ...EmployeeIdentity::relationsVia()])
             ->where('period', $period)
             ->when($search !== '', fn (Builder $query) => $query->whereHas('employee', fn (Builder $employee) => $employee
                 ->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%'])
@@ -62,21 +65,23 @@ class PayslipController extends Controller
             ->orderBy(Employee::query()->select('name')->whereColumn('employees.id', 'payslip_receipts.employee_id'));
 
         $rows = PayrollSnapshotRow::query()->where('period', $period)->get()->keyBy('employee_id');
+        $periodEnd = Carbon::createFromFormat('Y-m-d', "{$period}-01")->endOfMonth()->startOfDay();
 
-        return ApiResponse::success(Paginated::of($query, $request->input('per_page'), $request->input('page'), function (PayslipReceipt $receipt) use ($rows, $withPay) {
+        return ApiResponse::success(Paginated::of($query, $request->input('per_page'), $request->input('page'), function (PayslipReceipt $receipt) use ($rows, $withPay, $periodEnd) {
             $row = $rows->get($receipt->employee_id);
 
             return [
+                // Jabatan & sub unit mengikuti potret Daftar Upah yang dikunci (sumber angka slip).
                 'employee' => [
-                    'id' => $receipt->employee->id,
-                    'name' => $receipt->employee->name,
-                    'registration_number' => $receipt->employee->registration_number,
+                    ...EmployeeIdentity::of($receipt->employee, $periodEnd),
                     'position_title' => $row?->position,
                     'sub_unit_name' => $row?->sub_unit_name,
                 ],
+                'payroll_group_name' => $row?->payroll_group_name,
                 'net_pay' => $withPay ? ($row === null ? null : (int) $row->net) : null,
                 'bank' => ['name' => $row?->bank_name, 'account_masked' => PayslipService::maskAccount($row?->account_number)],
                 'status' => self::statusOf($receipt),
+                'published_at' => $receipt->published_at?->toIso8601String(),
                 'opened_at' => $receipt->opened_at?->toIso8601String(),
                 'downloaded_at' => $receipt->downloaded_at?->toIso8601String(),
             ];

@@ -85,7 +85,10 @@ class PayslipTest extends TestCase
         $this->getJson('/api/v1/payslips?period=2026-10&per_page=all')
             ->assertOk()
             ->assertJsonPath('data.items.0.status', 'published')
-            ->assertJsonPath('data.items.0.net_pay', 4791500);
+            ->assertJsonPath('data.items.0.net_pay', 4791500)
+            ->assertJsonPath('data.items.0.employee.id', $this->siti->id)
+            ->assertJsonStructure(['data' => ['items' => [['employee' => ['nik', 'sub_unit', 'placement_object_name', 'work_group_name'],
+                'payroll_group_name', 'published_at']]]]);
         $this->getJson('/api/v1/payslips/summary?period=2026-10')
             ->assertOk()
             ->assertJsonPath('data.published', 1)

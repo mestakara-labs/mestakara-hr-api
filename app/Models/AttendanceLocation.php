@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Lokasi absen: titik koordinat + radius (tabel attendance_locations). Dipasang ke regu lewat work_group_locations.
  * Nonaktif = tidak dikirim ke HP dan tidak dipakai cek area; absen lama tetap menunjuk lokasi ini.
  */
-#[Fillable(['name', 'sub_unit_id', 'latitude', 'longitude', 'radius_m', 'is_active', 'notes'])]
+#[Fillable(['name', 'sub_unit_id', 'latitude', 'longitude', 'radius_m', 'is_active', 'notes', 'updated_by'])]
 class AttendanceLocation extends Model
 {
     use Auditable, HasUuids;
@@ -30,6 +30,12 @@ class AttendanceLocation extends Model
         ];
     }
 
+    /** Penanda "terakhir diubah oleh" bukan isian yang perlu dicatat. */
+    public function auditExcluded(): array
+    {
+        return ['updated_by'];
+    }
+
     public function subUnit(): BelongsTo
     {
         return $this->belongsTo(SubUnit::class);
@@ -38,6 +44,11 @@ class AttendanceLocation extends Model
     public function workGroups(): BelongsToMany
     {
         return $this->belongsToMany(WorkGroup::class, 'work_group_locations');
+    }
+
+    public function editor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
     }
 
     public function events(): HasMany

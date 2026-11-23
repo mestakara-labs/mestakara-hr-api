@@ -317,6 +317,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     Route::middleware('can:lokasi-absen.kelola')->group(function () {
         Route::get('/attendance-locations/summary', [AttendanceLocationController::class, 'summary']);
         Route::post('/attendance-locations', [AttendanceLocationController::class, 'store']);
+        Route::get('/attendance-locations/{attendance_location}', [AttendanceLocationController::class, 'show']);
         Route::put('/attendance-locations/{attendance_location}', [AttendanceLocationController::class, 'update']);
         Route::delete('/attendance-locations/{attendance_location}', [AttendanceLocationController::class, 'destroy']);
     });

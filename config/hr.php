@@ -36,6 +36,20 @@ return [
         'refresh_token_days' => (int) env('HR_MOBILE_REFRESH_DAYS', 30),
         // Refresh token lama tetap berlaku selama ini setelah diganti (respons hilang karena sinyal buruk).
         'refresh_grace_minutes' => (int) env('HR_MOBILE_REFRESH_GRACE_MINUTES', 5),
+        // Versi aplikasi minimum; HP dengan app_version lebih rendah dihitung "aplikasi usang" di ringkasan Akun & Perangkat.
+        'min_app_version' => env('HR_MOBILE_MIN_APP_VERSION', '1.0.3'),
+        // Toleransi terlambat / pulang cepat (menit) untuk keterangan Rekap Daftar Hadir.
+        'late_tolerance_minutes' => (int) env('HR_MOBILE_LATE_TOLERANCE_MINUTES', 10),
+    ],
+
+    // Ambang "Lokasi Perlu Ditinjau" (keputusan pemilik 23 Nov 2026). Hanya lokasi aktif yang bisa perlu ditinjau.
+    'location_review' => [
+        // Absen di luar area bulan ini lebih dari (persen).
+        'outside_rate' => (float) env('HR_LOCATION_REVIEW_OUTSIDE_RATE', 2),
+        // Tidak dipakai absen selama (hari).
+        'unused_days' => (int) env('HR_LOCATION_REVIEW_UNUSED_DAYS', 30),
+        // Rata-rata akurasi GPS bulan ini lebih buruk dari (meter).
+        'accuracy_m' => (int) env('HR_LOCATION_REVIEW_ACCURACY_M', 50),
     ],
 
 ];

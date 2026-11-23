@@ -130,4 +130,65 @@ class AttendanceLocationTest extends TestCase
             ->assertJsonPath('data.casual_members', 1)
             ->assertJsonPath('data.members_with_account', 1);
     }
+
+    public function test_location_detail_list_stats_and_review_reasons(): void
+    {
+        $this->travelTo('2026-11-20 10:00:00');
+        $admin = User::factory()->create(['name' => 'Rina']);
+        Sanctum::actingAs($admin);
+        $employee = $this->employeeWithAssignment($this->subUnit);
+        $group = $this->workGroupWithSchedule($this->subUnit, [$employee], []);
+        $busy = $this->location(['sub_unit_id' => $this->subUnit->id]);
+        $group->locations()->attach($busy->id);
+        $idle = $this->location(['name' => 'Blok Sepi']);
+        AttendanceLocation::query()->update(['created_at' => '2026-09-01 08:00:00']);
+        foreach ([[true, 10], [true, 20], [false, 120]] as $index => [$valid, $accuracy]) {
+            AttendanceEvent::query()->create([
+                'employee_id' => $employee->id, 'event_type' => 'clock_in', 'work_date' => "2026-11-1{$index}",
+                'occurred_at' => "2026-11-1{$index} 07:5{$index}:00", 'is_valid' => $valid, 'attendance_location_id' => $busy->id,
+                'latitude' => -6.771, 'longitude' => 107.6105, 'accuracy_m' => $accuracy, 'distance_m' => 30,
+                'status' => 'accepted', 'attendance_mode' => 'regular',
+            ]);
+        }
+
+        $this->getJson("/api/v1/attendance-locations/{$busy->id}")
+            ->assertOk()
+            ->assertJsonPath('data.events_this_month', 3)
+            ->assertJsonPath('data.outside_area_this_month.count', 1)
+            ->assertJsonPath('data.outside_area_this_month.rate', 33.3)
+            ->assertJsonPath('data.needs_review', true)
+            ->assertJsonPath('data.review_reasons', ['outside_over_threshold'])
+            ->assertJsonPath('data.last_used_at', '2026-11-12T07:52:00+07:00')
+            ->assertJsonCount(3, 'data.recent_events')
+            ->assertJsonPath('data.recent_events.0.inside', false);
+
+        $this->getJson("/api/v1/attendance-locations/{$idle->id}")
+            ->assertOk()
+            ->assertJsonPath('data.review_reasons', ['unused_30_days', 'without_group']);
+
+        $this->putJson("/api/v1/attendance-locations/{$idle->id}", $this->form(['name' => 'Blok Sepi', 'is_active' => false]))
+            ->assertOk()
+            ->assertJsonPath('data.updated_by', 'Rina')
+            ->assertJsonPath('data.needs_review', false);
+
+        $this->getJson('/api/v1/attendance-locations/summary')
+            ->assertOk()
+            ->assertJsonPath('data.active', 1)
+            ->assertJsonPath('data.by_sub_unit.0.active', 1)
+            ->assertJsonPath('data.work_groups.without_location', 0)
+            ->assertJsonPath('data.work_groups.employees_covered', 1)
+            ->assertJsonPath('data.area.inside', 2)
+            ->assertJsonPath('data.area.outside', 1)
+            ->assertJsonPath('data.area.avg_accuracy_m', 50)
+            ->assertJsonPath('data.needs_review.total', 1)
+            ->assertJsonPath('data.needs_review.outside_over_threshold', 1)
+            ->assertJsonPath('data.review_thresholds.unused_days', 30);
+    }
+
+    public function test_sub_unit_admin_cannot_open_location_detail(): void
+    {
+        Sanctum::actingAs(User::factory()->subUnitAdmin($this->subUnit)->create());
+
+        $this->getJson("/api/v1/attendance-locations/{$this->location()->id}")->assertForbidden();
+    }
 }

@@ -26,12 +26,16 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * VERIFIKASI PENGAJUAN (Bagian F4, pengajuan.verifikasi = Admin SDM).
  *
- *   GET  /self-service-requests?type=&status=&sub_unit_id=&period=&search=&page=   meta.counts.by_type & by_status
- *   GET  /self-service-requests/summary?period=
+ *   GET  /self-service-requests?type=&status=&sub_unit_id=&period=|date_from=&date_to=&search=&employment_status=
+ *        &division_id=&work_group_id=&placement_object_id=&page=        meta.counts.by_type & by_status
+ *   GET  /self-service-requests/summary?period=|date_from=&date_to=      + flow (kartu Alur Approval)
  *   GET  /self-service-requests/{id}
  *   GET  /self-service-requests/{id}/attachments/{file}
  *   POST /self-service-requests/{id}/verify          { note? }                       hanya pending_hr
- *   POST /self-service-requests/verify-bulk          { ids: [] } → { verified: [id], failed: [{id, message}] }
+ *   POST /self-service-requests/verify-bulk          { ids: [] } → { approved: [{id}], verified: [id], failed: [{id, message}] }
+ *
+ * Desain v2: lembur (type=overtime) TIDAK tampil di daftar & ringkasan ini; lembur punya Approval Lembur sendiri
+ * (/overtime-requests). Rentang tanggal = pengajuan yang tanggalnya beririsan dengan rentang itu.
  *   POST /self-service-requests/{id}/reject          { reason_code, reason, note_for_employee? }
  */
 class SelfServiceRequestController extends Controller
@@ -46,11 +50,9 @@ class SelfServiceRequestController extends Controller
     public function index(Request $request): JsonResponse
     {
         $request->validate([
-            'type' => ['nullable', Rule::in(SelfServiceType::values())],
+            'type' => ['nullable', Rule::in(self::WEB_TYPES)],
             'status' => ['nullable', Rule::in(SelfServiceStatus::values())],
-            'sub_unit_id' => ['nullable', 'string'],
-            'period' => ['nullable', 'date_format:Y-m'],
-            'search' => ['nullable', 'string', 'max:100'],
+            ...self::filterRules(),
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
         ]);
@@ -58,7 +60,7 @@ class SelfServiceRequestController extends Controller
         $counts = [
             'by_type' => [
                 'all' => (clone $base)->when($request->input('status'), fn (Builder $query, string $status) => $query->where('status', $status))->count(),
-                ...collect(SelfServiceType::cases())->mapWithKeys(fn (SelfServiceType $type) => [
+                ...collect(SelfServiceType::cases())->reject(fn (SelfServiceType $type) => $type === SelfServiceType::Overtime)->mapWithKeys(fn (SelfServiceType $type) => [
                     $type->value => (clone $base)->where('type', $type)->when($request->input('status'), fn (Builder $query, string $status) => $query->where('status', $status))->count(),
                 ])->all(),
             ],
@@ -85,22 +87,34 @@ class SelfServiceRequestController extends Controller
      */
     public function summary(Request $request): JsonResponse
     {
-        $request->validate(['period' => ['nullable', 'date_format:Y-m']]);
+        $request->validate(self::filterRules());
         $month = Carbon::parse(($request->input('period') ?? LocalTime::today()->format('Y-m')).'-01');
-        [$from, $to] = [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()->endOfDay()];
+        [$from, $to] = filled($request->input('date_from'))
+            ? [Carbon::parse($request->input('date_from'))->startOfDay(), Carbon::parse($request->input('date_to') ?? $request->input('date_from'))->endOfDay()]
+            : [$month->copy()->startOfMonth(), $month->copy()->endOfMonth()->endOfDay()];
         $overdueBefore = now()->subDays(SelfServiceSetting::current()->supervisor_reminder_days);
-        $decidedIn = fn (string $column) => SelfServiceRequest::query()->whereBetween($column, [$from, $to]);
+        $web = fn () => SelfServiceRequest::query()->where('type', '!=', SelfServiceType::Overtime->value);
+        $decidedIn = fn (string $column) => $web()->whereBetween($column, [$from, $to]);
+        $inRange = fn () => $this->filtered($request);
 
         $rejectedBySupervisor = $decidedIn('supervisor_decided_at')->where('supervisor_decision', 'rejected')->count();
         $rejectedByHr = $decidedIn('hr_decided_at')->where('status', SelfServiceStatus::Rejected)->count();
 
         return ApiResponse::success([
             'period' => $month->format('Y-m'),
-            'pending_hr' => SelfServiceRequest::query()->where('status', SelfServiceStatus::PendingHr)->count(),
-            'pending_supervisor' => SelfServiceRequest::query()->where('status', SelfServiceStatus::PendingSupervisor)->count(),
-            'pending_supervisor_overdue' => SelfServiceRequest::query()->where('status', SelfServiceStatus::PendingSupervisor)->where('submitted_at', '<=', $overdueBefore)->count(),
+            'pending_hr' => $web()->where('status', SelfServiceStatus::PendingHr)->count(),
+            'pending_supervisor' => $web()->where('status', SelfServiceStatus::PendingSupervisor)->count(),
+            'pending_supervisor_overdue' => $web()->where('status', SelfServiceStatus::PendingSupervisor)->where('submitted_at', '<=', $overdueBefore)->count(),
             'approved_this_month' => $decidedIn('hr_decided_at')->where('status', SelfServiceStatus::Approved)->count(),
             'rejected_this_month' => ['total' => $rejectedBySupervisor + $rejectedByHr, 'by_supervisor' => $rejectedBySupervisor, 'by_hr' => $rejectedByHr],
+            // Kartu Alur Approval: pengajuan yang tanggalnya beririsan dengan rentang (tanpa yang dibatalkan).
+            'flow' => [
+                'submitted' => $inRange()->where('status', '!=', SelfServiceStatus::Cancelled)->count(),
+                'pending_supervisor' => $inRange()->where('status', SelfServiceStatus::PendingSupervisor)->count(),
+                'pending_hr' => $inRange()->where('status', SelfServiceStatus::PendingHr)->count(),
+                'approved' => $inRange()->where('status', SelfServiceStatus::Approved)->count(),
+                'rejected' => $inRange()->where('status', SelfServiceStatus::Rejected)->count(),
+            ],
         ], 'Ringkasan pengajuan.');
     }
 
@@ -160,7 +174,11 @@ class SelfServiceRequestController extends Controller
             }
         }
 
-        return ApiResponse::success(['verified' => $verified, 'failed' => $failed], count($verified).' pengajuan diverifikasi.');
+        return ApiResponse::success([
+            'approved' => array_map(fn (string $id) => ['id' => $id], $verified),
+            'verified' => $verified,
+            'failed' => $failed,
+        ], count($verified).' pengajuan diverifikasi.');
     }
 
     /**
@@ -179,22 +197,71 @@ class SelfServiceRequestController extends Controller
         return ApiResponse::success($this->presenter->webDetail($rejected->refresh(), $request->user()), 'Pengajuan ditolak.');
     }
 
+    /** Jenis pengajuan di web Approval Izin/Cuti (lembur punya halaman sendiri). */
+    private const WEB_TYPES = ['permit', 'leave', 'field_duty'];
+
+    /** @return array<string, list<mixed>> */
+    private static function filterRules(): array
+    {
+        return [
+            'sub_unit_id' => ['nullable', 'string'],
+            'period' => ['nullable', 'date_format:Y-m'],
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'employment_status' => ['nullable', 'string', 'max:30'],
+            'division_id' => ['nullable', 'string'],
+            'work_group_id' => ['nullable', 'string'],
+            'placement_object_id' => ['nullable', 'string'],
+        ];
+    }
+
+    /** Penugasan yang berjalan pada tanggal mulai pengajuan dan memenuhi $extra. */
+    private static function assignmentOnStart(callable $extra): \Closure
+    {
+        return function (Builder $query) use ($extra) {
+            $query->whereExists(function (QueryBuilder $assignment) use ($extra) {
+                $assignment->select(DB::raw(1))
+                    ->from('position_assignments')
+                    ->whereColumn('position_assignments.employee_id', 'self_service_requests.employee_id')
+                    ->whereRaw('DATE(position_assignments.start_date) <= DATE(self_service_requests.start_date)')
+                    ->where(fn (QueryBuilder $end) => $end->whereNull('position_assignments.end_date')
+                        ->orWhereRaw('DATE(position_assignments.end_date) >= DATE(self_service_requests.start_date)'));
+                $extra($assignment);
+            });
+        };
+    }
+
     /** @return Builder<SelfServiceRequest> */
     private function filtered(Request $request): Builder
     {
         $search = trim((string) $request->input('search'));
         $period = $request->input('period');
+        $from = $request->input('date_from');
+        $to = $request->input('date_to') ?? $from;
 
         return SelfServiceRequest::query()
-            ->when($period, fn (Builder $query) => $query->whereDateBetween('start_date', "{$period}-01", Carbon::parse("{$period}-01")->endOfMonth()->toDateString()))
-            ->when($request->input('sub_unit_id'), fn (Builder $query, string $subUnitId) => $query->whereExists(fn (QueryBuilder $assignment) => $assignment
+            ->where('type', '!=', SelfServiceType::Overtime->value)
+            ->when($from === null && $period, fn (Builder $query) => $query->whereDateBetween('start_date', "{$period}-01", Carbon::parse("{$period}-01")->endOfMonth()->toDateString()))
+            ->when($from, fn (Builder $query) => $query->whereDate('start_date', '<=', $to)->whereDate('end_date', '>=', $from))
+            ->when($request->input('sub_unit_id'), fn (Builder $query, string $subUnitId) => self::assignmentOnStart(
+                fn (QueryBuilder $assignment) => $assignment->where('position_assignments.sub_unit_id', $subUnitId),
+            )($query))
+            ->when($request->input('division_id'), fn (Builder $query, string $divisionId) => self::assignmentOnStart(
+                fn (QueryBuilder $assignment) => $assignment->whereIn('position_assignments.position_id', DB::table('positions')->select('id')->where('division_id', $divisionId)),
+            )($query))
+            ->when($request->input('placement_object_id'), fn (Builder $query, string $objectId) => self::assignmentOnStart(
+                fn (QueryBuilder $assignment) => $assignment->where('position_assignments.placement_object_id', $objectId),
+            )($query))
+            ->when($request->input('employment_status'), fn (Builder $query, string $status) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('employment_status', $status)))
+            ->when($request->input('work_group_id'), fn (Builder $query, string $groupId) => $query->whereExists(fn (QueryBuilder $member) => $member
                 ->select(DB::raw(1))
-                ->from('position_assignments')
-                ->whereColumn('position_assignments.employee_id', 'self_service_requests.employee_id')
-                ->where('position_assignments.sub_unit_id', $subUnitId)
-                ->whereColumn('position_assignments.start_date', '<=', 'self_service_requests.start_date')
-                ->where(fn (QueryBuilder $end) => $end->whereNull('position_assignments.end_date')
-                    ->orWhereColumn('position_assignments.end_date', '>=', 'self_service_requests.start_date'))))
+                ->from('work_group_members')
+                ->whereColumn('work_group_members.employee_id', 'self_service_requests.employee_id')
+                ->where('work_group_members.work_group_id', $groupId)
+                ->whereRaw('DATE(work_group_members.start_date) <= DATE(self_service_requests.start_date)')
+                ->where(fn (QueryBuilder $end) => $end->whereNull('work_group_members.end_date')
+                    ->orWhereRaw('DATE(work_group_members.end_date) >= DATE(self_service_requests.start_date)'))))
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $inner) => $inner
                 ->where('number', 'like', "%{$search}%")
                 ->orWhereHas('employee', fn (Builder $employee) => $employee

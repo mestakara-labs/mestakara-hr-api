@@ -255,6 +255,36 @@ class SelfServiceTest extends TestCase
             ->assertJsonPath('data.timeline.2.state', 'rejected');
     }
 
+    public function test_web_list_excludes_overtime_and_has_flow_and_uniform_employee(): void
+    {
+        $leave = $this->submitLeave()->json('data.id');
+        $this->asMobile($this->dewiAccount)->postJson("/api/v1/mobile/approvals/{$leave}/decision", ['decision' => 'approve'])->assertOk();
+        $this->submitLeave(['start_date' => '2026-11-18', 'end_date' => '2026-11-18']);
+        Carbon::setTestNow(Carbon::parse('2026-11-05 19:00:00', 'Asia/Jakarta'));
+        $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '16:00', 'end_time' => '18:00', 'description' => 'Angkut'])
+            ->assertCreated();
+
+        $this->asAdmin()->getJson('/api/v1/self-service-requests?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('data.meta.total', 2)
+            ->assertJsonMissingPath('data.meta.counts.by_type.overtime')
+            ->assertJsonPath('data.meta.counts.by_type.leave', 2)
+            ->assertJsonPath('data.items.0.employee.sub_unit.name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.items.0.employee.nik', $this->siti->nik);
+        $this->getJson('/api/v1/self-service-requests?date_from=2026-11-12&date_to=2026-11-12')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/self-service-requests?type=overtime')->assertStatus(422);
+
+        $this->getJson('/api/v1/self-service-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('data.pending_supervisor', 1)
+            ->assertJsonPath('data.flow', ['submitted' => 2, 'pending_supervisor' => 1, 'pending_hr' => 1, 'approved' => 0, 'rejected' => 0]);
+
+        $this->postJson('/api/v1/self-service-requests/verify-bulk', ['ids' => [$leave]])
+            ->assertOk()
+            ->assertJsonPath('data.approved', [['id' => $leave]]);
+        $this->getJson("/api/v1/self-service-requests/{$leave}")->assertJsonPath('data.timeline.2.step', 'Verifikasi Superadmin');
+    }
+
     public function test_field_duty_waits_for_approval_before_counting(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-11-03 07:55:00', 'Asia/Jakarta'));

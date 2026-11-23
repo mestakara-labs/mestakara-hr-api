@@ -13,6 +13,7 @@ use App\Models\SelfServiceRequest;
 use App\Models\SelfServiceSetting;
 use App\Models\User;
 use App\Services\Attendance\DwPay;
+use App\Services\Employee\EmployeeIdentity;
 use App\Services\Mobile\EmployeeContext;
 use App\Services\Mobile\SupervisorTree;
 use App\Support\LocalTime;
@@ -117,19 +118,14 @@ class SelfServicePresenter
     public function webItem(SelfServiceRequest $request): array
     {
         $request->loadMissing(self::RELATIONS);
-        $main = $this->context->mainAssignment($request->employee, $request->start_date);
         $file = $request->files->first();
 
         return [
             'id' => $request->id,
             'number' => $request->number,
             'type' => $request->type->value,
-            'employee' => [
-                'id' => $request->employee->id,
-                'name' => $request->employee->name,
-                'position_title' => $main?->position?->title,
-                'work_group_name' => $this->context->workGroupName($request->employee, $request->start_date),
-            ],
+            // Bentuk seragam desain v2 (Bagian A) pada tanggal mulai pengajuan.
+            'employee' => EmployeeIdentity::of($request->employee, $request->start_date),
             'summary' => $request->summary(),
             'date_range' => ['start' => $request->start_date->toDateString(), 'end' => $request->end_date->toDateString()],
             'time_range' => $request->all_day || $request->start_time === null ? null : ['start' => self::time($request->start_time), 'end' => self::time($request->end_time)],
@@ -258,7 +254,7 @@ class SelfServicePresenter
                 },
             ],
             [
-                'step' => 'Verifikasi Admin SDM',
+                'step' => 'Verifikasi Superadmin',
                 'actor_name' => $request->hrDecider?->name,
                 'at' => $request->hr_decided_at?->toIso8601String(),
                 'note' => $request->reject_reason ?? $request->hr_note,

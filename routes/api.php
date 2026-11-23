@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceRecordController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\FlaggedAttendanceController;
+use App\Http\Controllers\Api\V1\Attendance\ManualAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeDwController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeEntryController;
 use App\Http\Controllers\Api\V1\Audit\AuditLogController;
@@ -338,6 +339,17 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/attendance-records', [AttendanceRecordController::class, 'index']);
         Route::get('/attendance-records/summary', [AttendanceRecordController::class, 'summary']);
         Route::get('/attendance-records/export', [AttendanceRecordController::class, 'export']);
+    });
+
+    // --- Absen manual oleh atasan / admin (desain v2) ----------------------------------------------
+    // /context & /group-preview didaftarkan SEBELUM /{manual_attendance}.
+    Route::middleware('can:absen-manual.kelola')->group(function () {
+        Route::get('/manual-attendances/context', [ManualAttendanceController::class, 'context']);
+        Route::get('/manual-attendances/group-preview', [ManualAttendanceController::class, 'groupPreview']);
+        Route::post('/manual-attendances', [ManualAttendanceController::class, 'store']);
+        Route::get('/manual-attendances/{manual_attendance}', [ManualAttendanceController::class, 'show']);
+        Route::get('/manual-attendances/{manual_attendance}/attachment', [ManualAttendanceController::class, 'attachment']);
+        Route::post('/manual-attendances/{manual_attendance}/cancel', [ManualAttendanceController::class, 'cancel']);
     });
 
     // --- Mood & Curhat (isi curhat hanya Admin SDM) ------------------------------------------

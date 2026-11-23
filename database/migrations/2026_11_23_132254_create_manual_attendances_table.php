@@ -25,7 +25,7 @@ return new class extends Migration
             $table->string('location_mode', 20);                        // work_location | field_duty
             $table->foreignUuid('attendance_location_id')->nullable()->constrained('attendance_locations')->nullOnDelete();
             $table->string('field_duty_place', 255)->nullable();
-            $table->string('reason_code', 30);                          // App\Enums\ManualAttendanceReason
+            $table->string('reason', 500);                              // teks bebas, wajib (keputusan pemilik 23 Nov 2026)
             $table->text('note')->nullable();
             $table->foreignUuid('attachment_file_id')->nullable()->constrained('files')->nullOnDelete();
             $table->foreignUuid('created_by')->nullable()->constrained('users')->nullOnDelete();

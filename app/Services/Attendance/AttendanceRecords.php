@@ -52,7 +52,11 @@ class AttendanceRecords
         'needs_correction' => 5, 'pending' => 4, 'awaiting_supervisor' => 3, 'corrected' => 2, 'reviewed' => 1,
     ];
 
-    public function __construct(private SubUnitAccess $access) {}
+    /** Cakupan akun yang sedang login (diambil saat dipakai: service ini boleh dipakai ulang lintas permintaan). */
+    private function access(): SubUnitAccess
+    {
+        return app(SubUnitAccess::class);
+    }
 
     /**
      * Query baris (employee_id, work_date, day_id) yang sudah disaring dan diurutkan.
@@ -84,12 +88,12 @@ class AttendanceRecords
             ->leftJoin('attendance_days as d', 'd.id', '=', 'r.day_id')
             ->select('r.employee_id', 'r.work_date', 'r.day_id');
 
-        $subUnitId = $filters['sub_unit_id'] ?? ($this->access->isLimited() ? $this->access->subUnitId : null);
+        $subUnitId = $filters['sub_unit_id'] ?? ($this->access()->isLimited() ? $this->access()->subUnitId : null);
         if ($subUnitId !== null) {
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $subUnitId));
         }
-        if ($this->access->isLimited() && $subUnitId !== $this->access->subUnitId) {
-            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $this->access->subUnitId));
+        if ($this->access()->isLimited() && $subUnitId !== $this->access()->subUnitId) {
+            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $this->access()->subUnitId));
         }
         if (filled($filters['division_id'] ?? null)) {
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment

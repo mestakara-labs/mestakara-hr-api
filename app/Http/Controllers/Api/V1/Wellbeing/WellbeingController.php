@@ -24,6 +24,7 @@ use Illuminate\Validation\ValidationException;
  *
  *   GET   /wellbeing/summary?from=&to=&sub_unit_id=&work_group_id=&event_type=all|clock_in|clock_out
  *   GET   /wellbeing/notes?from=&to=&status=&mood=&tag=&anonymous=&sub_unit_id=&work_group_id=&search=&page=   (tidak dicatat)
+ *         status, mood, tag, anonymous boleh banyak nilai: x[]=a&x[]=b atau x=a,b (anonymous: 1 = anonim, 0 = bernama).
  *         date_from / date_to = nama lain from / to (desain v2). Item: employee bentuk seragam (Bagian A) pada tanggal
  *         curhat; curhat anonim: employee = null, hanya sub_unit_name.
  *   GET   /wellbeing/notes/{note}     detail; dicatat "opened", status new → read
@@ -97,6 +98,15 @@ class WellbeingController extends Controller
     /** @return array<string, mixed> */
     private function filters(Request $request): array
     {
+        // Satu nilai, x=a,b, atau x[]= → selalu daftar.
+        $lists = [];
+        foreach (['status', 'mood', 'tag', 'anonymous'] as $field) {
+            if ($request->has($field) && ! is_array($request->input($field))) {
+                $lists[$field] = array_values(array_filter(explode(',', (string) $request->input($field)), 'strlen'));
+            }
+        }
+        $request->merge($lists);
+
         $request->validate([
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
@@ -105,10 +115,14 @@ class WellbeingController extends Controller
             'sub_unit_id' => ['nullable', 'string'],
             'work_group_id' => ['nullable', 'string'],
             'event_type' => ['nullable', 'in:all,clock_in,clock_out'],
-            'status' => ['nullable', Rule::in(WellbeingNoteStatus::values())],
-            'mood' => ['nullable', Rule::in(Mood::values())],
-            'tag' => ['nullable', 'string', 'max:60'],
-            'anonymous' => ['nullable', 'boolean'],
+            'status' => ['nullable', 'array'],
+            'status.*' => [Rule::in(WellbeingNoteStatus::values())],
+            'mood' => ['nullable', 'array'],
+            'mood.*' => [Rule::in(Mood::values())],
+            'tag' => ['nullable', 'array'],
+            'tag.*' => ['string', 'max:60'],
+            'anonymous' => ['nullable', 'array'],
+            'anonymous.*' => ['boolean'],
             'search' => ['nullable', 'string', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
@@ -121,10 +135,13 @@ class WellbeingController extends Controller
             'sub_unit_id' => $request->input('sub_unit_id'),
             'work_group_id' => $request->input('work_group_id'),
             'event_type' => $request->input('event_type') ?? 'all',
-            'status' => $request->input('status'),
-            'mood' => $request->input('mood'),
-            'tag' => $request->input('tag'),
-            'anonymous' => $request->has('anonymous') ? $request->boolean('anonymous') : null,
+            'status' => array_values(array_unique((array) $request->input('status', []))),
+            'mood' => array_values(array_unique((array) $request->input('mood', []))),
+            'tag' => array_values(array_unique((array) $request->input('tag', []))),
+            'anonymous' => array_values(array_unique(array_map(
+                fn ($value) => filter_var($value, FILTER_VALIDATE_BOOLEAN),
+                (array) $request->input('anonymous', []),
+            ), SORT_REGULAR)),
             'search' => $request->input('search'),
         ];
     }

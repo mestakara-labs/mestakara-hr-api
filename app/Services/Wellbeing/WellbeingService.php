@@ -158,10 +158,16 @@ class WellbeingService
                 ->where(fn (QueryBuilder $end) => $end->whereNull('work_group_members.end_date')
                     ->orWhereRaw('DATE(work_group_members.end_date) >= DATE(wellbeing_notes.received_date)'))))
             ->when(($filters['event_type'] ?? 'all') !== 'all', fn (Builder $query) => $query->where('event_type', $filters['event_type']))
-            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
-            ->when($filters['mood'] ?? null, fn (Builder $query, string $mood) => $query->where('mood', $mood))
-            ->when($filters['tag'] ?? null, fn (Builder $query, string $tag) => $query->where('tags', 'like', '%'.json_encode($tag, JSON_UNESCAPED_UNICODE).'%'))
-            ->when(isset($filters['anonymous']), fn (Builder $query) => $query->where('is_anonymous', (bool) $filters['anonymous']))
+            // status / mood / tag / anonymous: satu nilai atau daftar (salah satu cocok).
+            ->when((array) ($filters['status'] ?? []) !== [], fn (Builder $query) => $query->whereIn('status', (array) $filters['status']))
+            ->when((array) ($filters['mood'] ?? []) !== [], fn (Builder $query) => $query->whereIn('mood', (array) $filters['mood']))
+            ->when((array) ($filters['tag'] ?? []) !== [], fn (Builder $query) => $query->where(function (Builder $any) use ($filters) {
+                foreach ((array) $filters['tag'] as $tag) {
+                    $any->orWhere('tags', 'like', '%'.json_encode($tag, JSON_UNESCAPED_UNICODE).'%');
+                }
+            }))
+            ->when(count(array_unique(array_map('boolval', (array) ($filters['anonymous'] ?? [])))) === 1,
+                fn (Builder $query) => $query->where('is_anonymous', (bool) ((array) $filters['anonymous'])[0]))
             ->when($search !== '', fn (Builder $query) => $query->whereRaw('LOWER(text) LIKE ?', ['%'.mb_strtolower($search).'%']));
     }
 

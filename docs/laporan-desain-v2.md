@@ -126,6 +126,8 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 - Ringkasan: field lama + `mood_coverage`, `mood_distribution`, `notes` (+ `new, read, follow_up, done`), `follow_up`,
   `by_day`; item `by_work_group` ditambah `id, name, tired_stressed_rate` (bentuk lama tetap).
 - Item curhat: `employee` bentuk A; anonim → `employee: null`; selalu ada `sub_unit_name`. Saringan regu tidak memuat curhat anonim.
+- Saringan `status`, `mood`, `tag`, `anonymous` (1 = anonim, 0 = bernama) menerima banyak nilai: `x[]=a&x[]=b` atau `x=a,b`
+  (salah satu cocok); satu nilai seperti sebelumnya tetap berlaku. Berlaku juga untuk `/wellbeing/summary`.
 
 ### E3. Absen manual (`absen-manual.kelola`)
 - `GET /manual-attendances/context`, `GET /manual-attendances/group-preview` — sesuai kontrak. `skip_reason`:

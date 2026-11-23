@@ -136,6 +136,10 @@ class WellbeingTest extends TestCase
         $this->assertDatabaseCount('wellbeing_note_access_logs', 0);
 
         $this->getJson('/api/v1/wellbeing/notes?from=2026-11-01&to=2026-11-05&anonymous=1')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/wellbeing/notes?from=2026-11-01&to=2026-11-05&anonymous[]=1&anonymous[]=0')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/wellbeing/notes?from=2026-11-01&to=2026-11-05&status=new,done&mood[]=lelah&mood[]=senang')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/wellbeing/notes?from=2026-11-01&to=2026-11-05&status[]=done')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/wellbeing/notes?from=2026-11-01&to=2026-11-05&tag[]=Lainnya&tag[]=Ingin%20diskusi%20dengan%20atasan')->assertJsonPath('data.meta.total', 2);
 
         $this->getJson("/api/v1/wellbeing/notes/{$named->id}")
             ->assertOk()

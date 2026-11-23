@@ -88,6 +88,10 @@ class AttendanceRecords
             ->leftJoin('attendance_days as d', 'd.id', '=', 'r.day_id')
             ->select('r.employee_id', 'r.work_date', 'r.day_id');
 
+        if (filled($filters['employee_id'] ?? null)) {
+            $query->where('r.employee_id', $filters['employee_id']);
+        }
+
         $subUnitId = $filters['sub_unit_id'] ?? ($this->access()->isLimited() ? $this->access()->subUnitId : null);
         if ($subUnitId !== null) {
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $subUnitId));

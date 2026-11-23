@@ -76,12 +76,49 @@ class WellbeingTest extends TestCase
             ->assertJsonPath('data.events_with_mood', 3)
             ->assertJsonPath('data.dominant.mood', 'senang')
             ->assertJsonPath('data.dominant.share', 66.7)
-            ->assertJsonPath('data.notes', ['total' => 2, 'anonymous' => 1, 'named' => 1])
+            ->assertJsonPath('data.notes', ['total' => 2, 'anonymous' => 1, 'named' => 1, 'new' => 2, 'read' => 0, 'follow_up' => 0, 'done' => 0])
             ->assertJsonPath('data.needs_follow_up.wants_supervisor_talk', 1)
             ->assertJsonPath('data.daily.2.counts.senang', 1)
             ->assertJsonPath('data.daily.2.counts.lelah', 1)
             ->assertJsonPath('data.by_work_group.0.total', 3)
             ->assertJsonPath('data.by_work_group.0.tired_stress_rate', 33.3);
+    }
+
+    public function test_design_v2_summary_blocks_and_filters(): void
+    {
+        Sanctum::actingAs(User::factory()->create());
+        $group = $this->workGroupWithSchedule($this->subUnit, [], []);
+        $this->moodEvent('2026-11-03', 'clock_in', 'senang');
+        $this->moodEvent('2026-11-03', 'clock_out', 'lelah');
+        $this->moodEvent('2026-11-04', 'clock_in', 'senang');
+        $this->moodEvent('2026-11-04', 'clock_out', null);
+        $this->note(['status' => 'needs_follow_up']);
+        $this->note(['employee_id' => null, 'is_anonymous' => true, 'received_at' => null, 'tags' => []]);
+
+        $this->getJson('/api/v1/wellbeing/summary?date_from=2026-11-01&date_to=2026-11-05')
+            ->assertOk()
+            ->assertJsonPath('data.mood_coverage', [
+                'rate' => 75, 'with_mood' => 3, 'events' => 4, 'clock_in' => 2, 'clock_out' => 1, 'without_mood' => 1, 'employees' => 1,
+            ])
+            ->assertJsonPath('data.mood_distribution.top', 'senang')
+            ->assertJsonPath('data.mood_distribution.top_rate', 67)
+            ->assertJsonPath('data.mood_distribution.counts.lelah', 1)
+            ->assertJsonPath('data.notes.follow_up', 1)
+            ->assertJsonPath('data.follow_up.open', 1)
+            ->assertJsonPath('data.follow_up.by_topic.0', ['label' => 'Ingin diskusi dengan atasan', 'count' => 1])
+            ->assertJsonPath('data.by_day.2.clock_in.senang', 1)
+            ->assertJsonPath('data.by_day.2.clock_out.lelah', 1)
+            ->assertJsonPath('data.by_work_group.0.tired_stressed_rate', 33);
+
+        $this->getJson("/api/v1/wellbeing/summary?date_from=2026-11-01&date_to=2026-11-05&work_group_id={$group->id}")
+            ->assertOk()
+            ->assertJsonPath('data.mood_coverage.events', 0);
+
+        $items = collect($this->getJson('/api/v1/wellbeing/notes?date_from=2026-11-01&date_to=2026-11-05')->assertOk()->json('data.items'))->keyBy('is_anonymous');
+        $this->assertNull($items[1]['employee']);
+        $this->assertSame($this->subUnit->name, $items[1]['sub_unit_name']);
+        $this->assertSame($this->siti->nik, $items[0]['employee']['nik']);
+        $this->assertSame($this->subUnit->id, $items[0]['employee']['sub_unit']['id']);
     }
 
     public function test_list_is_not_logged_but_detail_is_and_marks_read(): void

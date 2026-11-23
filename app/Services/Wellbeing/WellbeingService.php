@@ -45,7 +45,7 @@ class WellbeingService
         $previousTo = Carbon::parse($filters['from'])->subDay();
         $previous = $this->dominantShare($this->moodEvents($previousTo->copy()->subDays($days - 1)->toDateString(), $previousTo->toDateString(), $filters)->whereNotNull('mood'), $dominant['mood']);
 
-        $notes = $this->noteQuery($filters)->get(['is_anonymous', 'status', 'tags']);
+        $notes = $this->noteQuery($filters)->get(['id', 'is_anonymous', 'status', 'tags']);
 
         return [
             'events_total' => $events->count(),
@@ -59,6 +59,10 @@ class WellbeingService
                 'total' => $notes->count(),
                 'anonymous' => $notes->where('is_anonymous', true)->count(),
                 'named' => $notes->where('is_anonymous', false)->count(),
+                'new' => $notes->where('status', WellbeingNoteStatus::New)->count(),
+                'read' => $notes->where('status', WellbeingNoteStatus::Read)->count(),
+                'follow_up' => $notes->where('status', WellbeingNoteStatus::NeedsFollowUp)->count(),
+                'done' => $notes->where('status', WellbeingNoteStatus::Done)->count(),
             ],
             'needs_follow_up' => [
                 'count' => $notes->where('status', WellbeingNoteStatus::NeedsFollowUp)->count(),
@@ -66,7 +70,71 @@ class WellbeingService
             ],
             'daily' => $this->daily($withMood, $filters['from'], $filters['to']),
             'by_work_group' => $this->byWorkGroup($withMood),
+
+            // --- Desain v2 (tab Mood & Curhat di Rekap Daftar Hadir) ---
+            'mood_coverage' => [
+                'rate' => $events->isEmpty() ? 0 : (int) round($withMood->count() / $events->count() * 100),
+                'with_mood' => $withMood->count(),
+                'events' => $events->count(),
+                'clock_in' => $withMood->where('event_type', 'clock_in')->count(),
+                'clock_out' => $withMood->where('event_type', 'clock_out')->count(),
+                'without_mood' => $events->count() - $withMood->count(),
+                'employees' => $withMood->pluck('employee_id')->unique()->count(),
+            ],
+            'mood_distribution' => [
+                'top' => $dominant['mood'],
+                'top_rate' => (int) round($dominant['share']),
+                'top_change_rate' => $dominant['mood'] === null || $previous === null ? null : (int) round($dominant['share'] - $previous),
+                'counts' => collect(Mood::values())->mapWithKeys(fn (string $mood) => [$mood => $withMood->where('mood', $mood)->count()])->all(),
+            ],
+            'follow_up' => $this->followUp($filters),
+            'by_day' => $this->byDay($withMood, $filters['from'], $filters['to']),
         ];
+    }
+
+    /**
+     * Kartu tindak lanjut: curhat yang masih perlu ditindaklanjuti, per topik (tag), dan rata-rata hari sampai statusnya
+     * pertama kali diubah admin.
+     *
+     * @return array{open: int, by_topic: list<array{label: string, count: int}>, avg_response_days: ?float}
+     */
+    private function followUp(array $filters): array
+    {
+        $notes = $this->noteQuery($filters)->with(['accessLogs' => fn ($logs) => $logs->where('action', WellbeingNoteAccessLog::STATUS_CHANGED)->oldest('created_at')])->get();
+        $open = $notes->where('status', WellbeingNoteStatus::NeedsFollowUp);
+        $responses = $notes
+            ->map(fn (WellbeingNote $note) => ($log = $note->accessLogs->first()) === null ? null
+                : max(0, $note->received_date->diffInDays(LocalTime::wallClockOf($log->created_at)->startOfDay())))
+            ->filter(fn ($days) => $days !== null);
+
+        return [
+            'open' => $open->count(),
+            'by_topic' => $open->flatMap(fn (WellbeingNote $note) => $note->tags ?? [])
+                ->countBy()
+                ->sortDesc()
+                ->map(fn (int $count, string $label) => ['label' => $label, 'count' => $count])
+                ->values()
+                ->all(),
+            'avg_response_days' => $responses->isEmpty() ? null : round($responses->avg(), 1),
+        ];
+    }
+
+    /** @return list<array{date: string, clock_in: array<string, int>, clock_out: array<string, int>}> */
+    private function byDay(Collection $events, string $from, string $to): array
+    {
+        $byDate = $events->groupBy(fn (AttendanceEvent $event) => $event->work_date->toDateString());
+        $counts = fn (Collection $dayEvents) => collect(Mood::values())->mapWithKeys(fn (string $mood) => [$mood => $dayEvents->where('mood', $mood)->count()])->all();
+        $days = [];
+        for ($day = Carbon::parse($from); $day->lessThanOrEqualTo(Carbon::parse($to)); $day->addDay()) {
+            $dayEvents = $byDate->get($day->toDateString(), collect());
+            $days[] = [
+                'date' => $day->toDateString(),
+                'clock_in' => $counts($dayEvents->where('event_type', 'clock_in')),
+                'clock_out' => $counts($dayEvents->where('event_type', 'clock_out')),
+            ];
+        }
+
+        return $days;
     }
 
     /**
@@ -80,6 +148,15 @@ class WellbeingService
         return WellbeingNote::query()
             ->whereDateBetween('received_date', $filters['from'], $filters['to'])
             ->when($filters['sub_unit_id'] ?? null, fn (Builder $query, string $subUnitId) => $query->where('sub_unit_id', $subUnitId))
+            // Regu pada tanggal curhat; curhat anonim (tanpa karyawan) tidak ikut saringan regu.
+            ->when($filters['work_group_id'] ?? null, fn (Builder $query, string $groupId) => $query->whereExists(fn (QueryBuilder $member) => $member
+                ->select(DB::raw(1))
+                ->from('work_group_members')
+                ->whereColumn('work_group_members.employee_id', 'wellbeing_notes.employee_id')
+                ->where('work_group_members.work_group_id', $groupId)
+                ->whereRaw('DATE(work_group_members.start_date) <= DATE(wellbeing_notes.received_date)')
+                ->where(fn (QueryBuilder $end) => $end->whereNull('work_group_members.end_date')
+                    ->orWhereRaw('DATE(work_group_members.end_date) >= DATE(wellbeing_notes.received_date)'))))
             ->when(($filters['event_type'] ?? 'all') !== 'all', fn (Builder $query) => $query->where('event_type', $filters['event_type']))
             ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
             ->when($filters['mood'] ?? null, fn (Builder $query, string $mood) => $query->where('mood', $mood))
@@ -185,6 +262,14 @@ class WellbeingService
                 ->whereColumn('position_assignments.start_date', '<=', 'attendance_events.work_date')
                 ->where(fn (QueryBuilder $end) => $end->whereNull('position_assignments.end_date')
                     ->orWhereColumn('position_assignments.end_date', '>=', 'attendance_events.work_date'))))
+            ->when($filters['work_group_id'] ?? null, fn (Builder $query, string $groupId) => $query->whereExists(fn (QueryBuilder $member) => $member
+                ->select(DB::raw(1))
+                ->from('work_group_members')
+                ->whereColumn('work_group_members.employee_id', 'attendance_events.employee_id')
+                ->where('work_group_members.work_group_id', $groupId)
+                ->whereRaw('DATE(work_group_members.start_date) <= DATE(attendance_events.work_date)')
+                ->where(fn (QueryBuilder $end) => $end->whereNull('work_group_members.end_date')
+                    ->orWhereRaw('DATE(work_group_members.end_date) >= DATE(attendance_events.work_date)'))))
             ->get(['id', 'employee_id', 'work_date', 'event_type', 'mood']);
     }
 
@@ -252,6 +337,10 @@ class WellbeingService
 
         return collect($groups)
             ->map(fn (array $row) => [
+                // id, name, tired_stressed_rate = bentuk desain v2; work_group, total, tired_stress_rate = bentuk lama.
+                'id' => $row['work_group']['id'],
+                'name' => $row['work_group']['name'],
+                'tired_stressed_rate' => (int) round($row['tired_stress'] / $row['total'] * 100),
                 'work_group' => $row['work_group'],
                 'sub_unit_name' => $row['sub_unit_name'],
                 'total' => $row['total'],

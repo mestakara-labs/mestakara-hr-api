@@ -31,7 +31,7 @@ class UserAccountResource extends JsonResource
             'nik' => $this->nik,
             'name' => $this->name,
             'email' => $this->email,
-            /** @var string "Admin SDM" atau "Admin Sub Unit". */
+            /** @var string "Superadmin" atau "Admin Sub Unit". */
             'role' => $this->role?->value,
             'sub_unit' => SubUnitResource::summary($this->subUnit),
             'is_active' => $this->is_active,

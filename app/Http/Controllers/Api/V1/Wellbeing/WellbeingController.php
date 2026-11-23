@@ -76,7 +76,7 @@ class WellbeingController extends Controller
     /**
      * Ubah status curhat
      *
-     * needs_follow_up mengisi due_at = 2 hari kerja. Penanggung jawab harus akun Admin SDM (mood.lihat).
+     * needs_follow_up mengisi due_at = 2 hari kerja. Penanggung jawab harus akun Superadmin (mood.lihat).
      */
     public function update(Request $request, WellbeingNote $note): JsonResponse
     {
@@ -86,7 +86,7 @@ class WellbeingController extends Controller
             'follow_up_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
         if (filled($input['follow_up_owner_id'] ?? null) && ! User::query()->find($input['follow_up_owner_id'])?->hasAbility(Ability::WellbeingView)) {
-            throw ValidationException::withMessages(['follow_up_owner_id' => 'Penanggung jawab harus akun Admin SDM']);
+            throw ValidationException::withMessages(['follow_up_owner_id' => 'Penanggung jawab harus akun Superadmin']);
         }
 
         $note = $this->wellbeing->update($note, $input, $request->user());

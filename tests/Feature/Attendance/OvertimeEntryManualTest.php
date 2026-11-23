@@ -45,7 +45,7 @@ class OvertimeEntryManualTest extends TestCase
             ->assertJsonPath('data.position', 'Pelaksana Wahana')
             ->assertJsonPath('data.warnings', ['Lebih dari 4 jam lembur pada tanggal ini (5 jam)', 'Tanggal ini berkode L (Libur) di daftar hadir'])
             ->assertJsonPath('data.updated_by.name', 'Admin SDM')
-            ->assertJsonPath('data.updated_by.role', 'Admin SDM')
+            ->assertJsonPath('data.updated_by.role', 'Superadmin')
             ->assertJsonPath('data.updated_by.sub_unit_name', null)
             ->assertJsonStructure(['data' => ['updated_at']]);
         $this->assertFalse(Schema::hasTable('overtime_entry_changes'));   // tanpa riwayat perubahan

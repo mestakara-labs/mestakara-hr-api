@@ -32,7 +32,7 @@ class UserRequest extends FormRequest
             /** @example rina@agrowisata.test */
             'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($currentId)],
             'role' => ['required', Rule::enum(UserRole::class)],
-            /** Wajib untuk "Admin Sub Unit"; harus kosong untuk "Admin SDM". */
+            /** Wajib untuk "Admin Sub Unit"; harus kosong untuk "Superadmin". */
             'sub_unit_id' => ['nullable', 'string', 'exists:sub_units,id'],
             /** Wajib saat menambah akun. Saat mengubah: kosong = kata sandi tidak diganti, diisi = reset kata sandi. */
             'password' => [$isNewAccount ? 'required' : 'nullable', 'string', 'min:8', 'max:100'],
@@ -110,7 +110,7 @@ class UserRequest extends FormRequest
         if ($this->role()->needsSubUnit() && ! $hasSubUnit) {
             $errors['sub_unit_id'] = 'Sub unit wajib dipilih untuk Admin Sub Unit';
         } elseif (! $this->role()->needsSubUnit() && $hasSubUnit) {
-            $errors['sub_unit_id'] = 'Admin SDM tidak terikat sub unit; kosongkan sub unit';
+            $errors['sub_unit_id'] = 'Superadmin tidak terikat sub unit; kosongkan sub unit';
         }
 
         $employee = $this->employee();

@@ -170,7 +170,7 @@ class AttendanceSubUnitTest extends TestCase
 
         $this->postJson('/api/v1/overtime-dw/recommendations', ['period' => '2026-10', 'employees' => [['employee_id' => $this->dodi->id, 'entries' => []]]])
             ->assertUnprocessable()
-            ->assertJsonPath('errors', fn (array $errors) => ($errors['employees.0'][0] ?? '') === 'Dodi: karyawan ini bertugas di sub unit lain pada sebagian periode; Lembur DW-nya diatur Admin SDM');
+            ->assertJsonPath('errors', fn (array $errors) => ($errors['employees.0'][0] ?? '') === 'Dodi: karyawan ini bertugas di sub unit lain pada sebagian periode; Lembur DW-nya diatur Superadmin');
     }
 
     private function assign(Employee $employee, SubUnit $subUnit, string $start, ?string $end = null): void

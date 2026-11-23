@@ -125,7 +125,7 @@ class User extends Authenticatable
     /** Akun Admin SDM yang masih aktif? (dipakai pengaman "Admin SDM aktif terakhir") */
     public function isActiveAdminSdm(): bool
     {
-        return $this->is_active && $this->role === UserRole::AdminSdm;
+        return $this->is_active && $this->role === UserRole::Superadmin;
     }
 
     /**

@@ -249,7 +249,7 @@ class MobileAccountTest extends TestCase
     public function test_sub_unit_admin_cannot_reset_password_of_web_account(): void
     {
         $employee = $this->employeeWithAssignment($this->kertamanah, EmploymentStatus::Permanent->value);
-        $webAccount = $this->mobileAccount($employee, ['role' => UserRole::AdminSdm]);
+        $webAccount = $this->mobileAccount($employee, ['role' => UserRole::Superadmin]);
         Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
 
         $this->postJson("/api/v1/mobile-accounts/{$webAccount->id}/reset-password", ['password' => 'sandibaru1'])->assertForbidden();
@@ -265,10 +265,10 @@ class MobileAccountTest extends TestCase
             'employee_id' => $employee->id,
             'name' => $employee->name,
             'email' => 'admin.baru@kebun.test',
-            'role' => 'Admin SDM',
+            'role' => 'Superadmin',
         ])->assertCreated()->assertJsonPath('data.id', $mobile->id);
 
-        $this->assertSame(UserRole::AdminSdm, $mobile->refresh()->role);
+        $this->assertSame(UserRole::Superadmin, $mobile->refresh()->role);
         $this->assertSame(1, User::query()->where('employee_id', $employee->id)->count());
     }
 

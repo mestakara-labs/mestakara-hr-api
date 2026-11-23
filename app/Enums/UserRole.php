@@ -6,12 +6,13 @@ namespace App\Enums;
  * Peran akun login (users.role).
  *
  * Nilai disimpan sebagai teks yang sama persis dengan yang dipakai front end.
- *   - Admin SDM      : Kantor Induk, semua akses, semua sub unit (users.sub_unit_id kosong).
+ *   - Superadmin     : Kantor Induk, semua akses, semua sub unit (users.sub_unit_id kosong). Dulu bernama "Admin SDM"
+ *                      (diganti 23 Nov 2026, desain v2; data lama dipindah migrasi rename_admin_sdm_role_to_superadmin).
  *   - Admin Sub Unit : terbatas pada SATU sub unit (users.sub_unit_id wajib diisi).
  */
 enum UserRole: string
 {
-    case AdminSdm = 'Admin SDM';
+    case Superadmin = 'Superadmin';
     case AdminSubUnit = 'Admin Sub Unit';
 
     /**
@@ -22,7 +23,7 @@ enum UserRole: string
     public function abilities(): array
     {
         return match ($this) {
-            self::AdminSdm => Ability::cases(),
+            self::Superadmin => Ability::cases(),
             self::AdminSubUnit => [
                 Ability::DashboardView,
                 Ability::AnalyticsView,

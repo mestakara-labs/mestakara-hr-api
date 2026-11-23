@@ -41,8 +41,8 @@ class UserAccountService
     public function update(User $user, array $data): User
     {
         return DB::transaction(function () use ($user, $data) {
-            if ($data['role'] !== UserRole::AdminSdm) {
-                $this->ensureAnotherActiveAdminSdm($user, 'role', 'Admin SDM aktif terakhir tidak boleh diturunkan perannya');
+            if ($data['role'] !== UserRole::Superadmin) {
+                $this->ensureAnotherActiveAdminSdm($user, 'role', 'Superadmin aktif terakhir tidak boleh diturunkan perannya');
             }
 
             $user->update($data);
@@ -69,7 +69,7 @@ class UserAccountService
     {
         return DB::transaction(function () use ($user, $actor) {
             $this->ensureNotSelf($user, $actor, 'is_active', 'Anda tidak dapat menonaktifkan akun Anda sendiri');
-            $this->ensureAnotherActiveAdminSdm($user, 'is_active', 'Admin SDM aktif terakhir tidak boleh dinonaktifkan');
+            $this->ensureAnotherActiveAdminSdm($user, 'is_active', 'Superadmin aktif terakhir tidak boleh dinonaktifkan');
 
             $user->update(['is_active' => false, 'deactivated_at' => now()]);
             $this->tokens->revokeAll($user);
@@ -84,7 +84,7 @@ class UserAccountService
     {
         DB::transaction(function () use ($user, $actor) {
             $this->ensureNotSelf($user, $actor, 'user', 'Anda tidak dapat menghapus akun Anda sendiri');
-            $this->ensureAnotherActiveAdminSdm($user, 'user', 'Admin SDM aktif terakhir tidak boleh dihapus');
+            $this->ensureAnotherActiveAdminSdm($user, 'user', 'Superadmin aktif terakhir tidak boleh dihapus');
 
             $user->tokens()->delete();
             $user->delete();
@@ -99,7 +99,7 @@ class UserAccountService
         }
 
         $hasAnother = User::query()
-            ->where('role', UserRole::AdminSdm)
+            ->where('role', UserRole::Superadmin)
             ->where('is_active', true)
             ->whereKeyNot($user->id)
             ->lockForUpdate()

@@ -44,7 +44,7 @@ class AuditLogTest extends TestCase
         $logs = AuditLog::where('entity_type', 'bidang')->orderBy('created_at')->orderBy('id')->get();
         $this->assertSame(['dibuat', 'diubah', 'dihapus'], $logs->map(fn (AuditLog $log) => $log->action->value)->all());
         $this->assertSame([['field' => 'name', 'old_value' => 'Bidang Wisata', 'new_value' => 'Bidang Agrowisata']], $logs[1]->changes);
-        $this->assertSame(['Admin SDM', 'Admin SDM', 'Bidang Agrowisata'], [$logs[1]->user_name, $logs[1]->role, $logs[1]->entity_label]);
+        $this->assertSame(['Admin SDM', 'Superadmin', 'Bidang Agrowisata'], [$logs[1]->user_name, $logs[1]->role, $logs[1]->entity_label]);
         $this->assertSame('127.0.0.1', $logs[1]->ip_address);
     }
 

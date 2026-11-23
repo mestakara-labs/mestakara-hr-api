@@ -189,7 +189,7 @@ class AttendanceDataTest extends TestCase
             ->assertJsonPath('data.days.4.status_code', 'S')
             ->assertJsonPath('data.days.4.source', 'manual')
             ->assertJsonPath('data.days.4.updated_by.name', 'Admin SDM')
-            ->assertJsonPath('data.days.4.updated_by.role', 'Admin SDM')
+            ->assertJsonPath('data.days.4.updated_by.role', 'Superadmin')
             ->assertJsonPath('data.days.4.updated_by.sub_unit_name', null);
         $this->assertNotNull($response->json('data.days.4.updated_at'));
 

@@ -58,7 +58,7 @@ class UserAccountTest extends TestCase
 
         $this->postJson('/api/v1/login', ['login' => 'sdm@agrowisata.test', 'password' => 'Rahasia#1'])
             ->assertOk()
-            ->assertJsonPath('data.user.role', 'Admin SDM')
+            ->assertJsonPath('data.user.role', 'Superadmin')
             ->assertJsonPath('data.user.sub_unit', null)
             ->assertJsonPath('data.user.abilities', array_map(fn (Ability $ability) => $ability->value, Ability::cases()));
     }
@@ -111,7 +111,7 @@ class UserAccountTest extends TestCase
 
         $this->postJson('/api/v1/users', $this->form($employee, ['sub_unit_id' => SubUnit::factory()->create()->id]))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.sub_unit_id.0', 'Admin SDM tidak terikat sub unit; kosongkan sub unit');
+            ->assertJsonPath('errors.sub_unit_id.0', 'Superadmin tidak terikat sub unit; kosongkan sub unit');
     }
 
     public function test_one_employee_one_account_and_inactive_employee_is_refused(): void
@@ -220,7 +220,7 @@ class UserAccountTest extends TestCase
             'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id,
         ]))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.role.0', 'Admin SDM aktif terakhir tidak boleh diturunkan perannya');
+            ->assertJsonPath('errors.role.0', 'Superadmin aktif terakhir tidak boleh diturunkan perannya');
 
         // Dengan Admin SDM aktif lain, penurunan peran boleh.
         User::factory()->create();
@@ -233,7 +233,7 @@ class UserAccountTest extends TestCase
     {
         $accounts = app(UserAccountService::class);
         // Pelaku lain (mis. Admin SDM yang tokennya belum habis) — pengaman tetap berlaku.
-        $actor = User::factory()->create(['role' => UserRole::AdminSdm, 'is_active' => false]);
+        $actor = User::factory()->create(['role' => UserRole::Superadmin, 'is_active' => false]);
 
         foreach (['deactivate' => 'is_active', 'delete' => 'user'] as $action => $field) {
             try {
@@ -254,7 +254,7 @@ class UserAccountTest extends TestCase
             'employee_id' => $employee->id,
             'name' => $employee->name,
             'email' => 'akun.'.$employee->id.'@agrowisata.test',
-            'role' => 'Admin SDM',
+            'role' => 'Superadmin',
             'sub_unit_id' => null,
             'password' => 'Rahasia#123',
         ], $override);

@@ -296,7 +296,7 @@ class SelfServiceService
     public function verify(SelfServiceRequest $request, ?string $note): SelfServiceRequest
     {
         if ($request->status !== SelfServiceStatus::PendingHr) {
-            throw ValidationException::withMessages(['status' => 'Hanya pengajuan yang menunggu verifikasi Admin SDM yang bisa diverifikasi']);
+            throw ValidationException::withMessages(['status' => 'Hanya pengajuan yang menunggu verifikasi yang bisa diverifikasi']);
         }
         $this->ensurePeriodsOpen($request);
 

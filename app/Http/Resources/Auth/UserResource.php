@@ -26,9 +26,9 @@ class UserResource extends JsonResource
             // Field lama (berisi nama peran), dipertahankan supaya front end lama tidak rusak. Pakai `role`.
             'position' => $this->role?->value,
             'unit_name' => config('hr.unit_name'),
-            /** @var string Peran: "Admin SDM" atau "Admin Sub Unit". */
+            /** @var string Peran: "Superadmin" atau "Admin Sub Unit". */
             'role' => $this->role?->value,
-            /** Sub unit akun Admin Sub Unit; null untuk Admin SDM. */
+            /** Sub unit akun Admin Sub Unit; null untuk Superadmin. */
             'sub_unit' => SubUnitResource::summary($this->subUnit),
             /**
              * Ability yang dimiliki, mis. ["dashboard.lihat", "karyawan.lihat"]. Front end hanya membaca daftar ini.

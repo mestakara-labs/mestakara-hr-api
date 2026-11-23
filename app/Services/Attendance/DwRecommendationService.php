@@ -232,7 +232,7 @@ class DwRecommendationService
             // Admin Sub Unit: Lembur DW dihitung per bulan, jadi karyawan yang pindah sub unit di tengah periode
             // (sebagian tanggalnya milik sub unit lain) hanya bisa diatur Admin SDM.
             if (array_filter($item->activeDates(), fn (string $date) => ! $item->canAccessOn($date)) !== []) {
-                $errors["employees.{$i}"][] = "{$name}: karyawan ini bertugas di sub unit lain pada sebagian periode; Lembur DW-nya diatur Admin SDM";
+                $errors["employees.{$i}"][] = "{$name}: karyawan ini bertugas di sub unit lain pada sebagian periode; Lembur DW-nya diatur Superadmin";
 
                 continue;
             }

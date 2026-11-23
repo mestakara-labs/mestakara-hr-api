@@ -9,7 +9,7 @@ use DateTimeInterface;
  * DATA PENTING karyawan: hanya boleh diubah akun dengan ability karyawan.ubah-data-penting (Admin SDM).
  *
  * Admin Sub Unit tetap boleh MENGIRIM isian ini (front end mengirim seluruh isi form), asalkan nilainya SAMA dengan
- * yang tersimpan. Nilai yang berbeda ditolak 422 per isian, mis. {"nik": ["Hanya Admin SDM yang dapat mengubah NIK"]}.
+ * yang tersimpan. Nilai yang berbeda ditolak 422 per isian, mis. {"nik": ["Hanya Superadmin yang dapat mengubah NIK"]}.
  * Rekening bank, cost center, dan skema upah punya endpoint sendiri yang sudah ditolak 403.
  */
 class ImportantEmployeeFields
@@ -33,7 +33,7 @@ class ImportantEmployeeFields
         $errors = [];
         foreach (self::FIELDS as $field => $label) {
             if (array_key_exists($field, $input) && self::normalize($input[$field]) !== self::stored($employee, $field)) {
-                $errors[$field] = "Hanya Admin SDM yang dapat mengubah {$label}";
+                $errors[$field] = "Hanya Superadmin yang dapat mengubah {$label}";
             }
         }
 

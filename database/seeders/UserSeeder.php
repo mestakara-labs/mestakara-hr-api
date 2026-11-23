@@ -33,7 +33,7 @@ class UserSeeder extends Seeder
                 'name' => $account['name'],
                 'email' => $account['email'],
                 'password' => 'Mestakara#2026',   // otomatis di-hash (cast 'hashed' di model User)
-                'role' => UserRole::AdminSdm,
+                'role' => UserRole::Superadmin,
                 'is_active' => true,
             ]);
         }

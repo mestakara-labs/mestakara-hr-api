@@ -125,10 +125,10 @@ class SubUnitScopeTest extends TestCase
             'nik' => '20239999', 'registration_number' => '7999', 'employment_status' => 'Karyawan PKWT', 'hire_date' => '2016-01-02',
         ]), ['Accept' => 'application/json'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.nik.0', 'Hanya Admin SDM yang dapat mengubah NIK')
-            ->assertJsonPath('errors.registration_number.0', 'Hanya Admin SDM yang dapat mengubah No. Registrasi')
-            ->assertJsonPath('errors.employment_status.0', 'Hanya Admin SDM yang dapat mengubah Status Karyawan')
-            ->assertJsonPath('errors.hire_date.0', 'Hanya Admin SDM yang dapat mengubah Tanggal Masuk');
+            ->assertJsonPath('errors.nik.0', 'Hanya Superadmin yang dapat mengubah NIK')
+            ->assertJsonPath('errors.registration_number.0', 'Hanya Superadmin yang dapat mengubah No. Registrasi')
+            ->assertJsonPath('errors.employment_status.0', 'Hanya Superadmin yang dapat mengubah Status Karyawan')
+            ->assertJsonPath('errors.hire_date.0', 'Hanya Superadmin yang dapat mengubah Tanggal Masuk');
         $this->assertSame('20230001', $this->ani->refresh()->nik);
 
         // Admin SDM boleh.

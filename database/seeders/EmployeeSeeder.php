@@ -93,7 +93,7 @@ class EmployeeSeeder extends Seeder
     /** Pembuat usulan penambahan: akun Admin SDM pertama (dibuat UserSeeder). */
     private function creatorId(): string
     {
-        return User::where('role', UserRole::AdminSdm)->orderBy('created_at')->value('id')
+        return User::where('role', UserRole::Superadmin)->orderBy('created_at')->value('id')
             ?? User::query()->orderBy('created_at')->valueOrFail('id');
     }
 }

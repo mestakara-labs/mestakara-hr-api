@@ -42,7 +42,7 @@ class AuthController extends Controller
         }
 
         if (! $user->is_active) {
-            return ApiResponse::error('Akun ini sudah dinonaktifkan. Hubungi Admin SDM.', 403);
+            return ApiResponse::error('Akun ini sudah dinonaktifkan. Hubungi Superadmin.', 403);
         }
 
         // Akun tanpa peran hanya untuk aplikasi mobile.

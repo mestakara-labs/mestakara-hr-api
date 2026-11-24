@@ -51,10 +51,13 @@ class PayslipService
     }
 
     /** Kirim ulang notifikasi ke yang belum membuka slip. Hasil: jumlah notifikasi. */
-    public function remindUnopened(string $period): int
+    /** @param  list<string>|null  $employeeIds  null = semua yang belum membuka; daftar = karyawan itu saja (sudah dibuka pun dikirim) */
+    public function remindUnopened(string $period, ?array $employeeIds = null): int
     {
         $label = (new AttendancePeriod($period))->label();
-        $receipts = PayslipReceipt::query()->with('employee')->where('period', $period)->whereNull('opened_at')->get();
+        $receipts = PayslipReceipt::query()->with('employee')->where('period', $period)
+            ->when($employeeIds === null, fn ($query) => $query->whereNull('opened_at'), fn ($query) => $query->whereIn('employee_id', $employeeIds))
+            ->get();
         foreach ($receipts as $receipt) {
             MobileNotification::toEmployee($receipt->employee, 'payslip_published', 'Slip upah tersedia', "Slip upah periode {$label} sudah bisa dilihat.", ['period' => $period]);
             $receipt->update(['notified_at' => now()]);

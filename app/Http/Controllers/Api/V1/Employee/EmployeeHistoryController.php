@@ -27,6 +27,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *   GET /employees/{id}/attendance-records/export?date_from=&date_to=     (rekap-hadir.lihat; Excel kolom Rekap Daftar Hadir)
  *   GET /employees/{id}/attendance-records/{date}                         (rekap-hadir.lihat)
  *   GET /employees/{id}/payroll-history?month_from=YYYY-MM&month_to=YYYY-MM   (karyawan.lihat; angka: upah.kelola)
+ *   GET /employees/{id}/payroll-history/export?month_from=&month_to=&format=xlsx   (karyawan.lihat + upah.kelola)
  *   GET /employees/{id}/payroll-history/trend?year=2026
  *   GET /employees/{id}/payroll-history/{period}
  *
@@ -117,6 +118,31 @@ class EmployeeHistoryController extends Controller
         $from = $request->input('month_from') ?? Carbon::createFromFormat('Y-m-d', "{$to}-01")->subMonths(11)->format('Y-m');
 
         return ApiResponse::success($history->history($employee, $from, $to, $this->withPay($request)), 'Riwayat upah karyawan.');
+    }
+
+    /**
+     * Ekspor riwayat upah (Excel)
+     *
+     * Tabel per bulan seperti layar Detail Upah Karyawan + baris total. Maks. 24 bulan.
+     */
+    public function payrollExport(Request $request, Employee $employee, EmployeePayrollHistory $history): BinaryFileResponse
+    {
+        $request->validate([
+            'month_from' => ['nullable', 'date_format:Y-m'],
+            'month_to' => ['nullable', 'date_format:Y-m', 'after_or_equal:month_from'],
+            'format' => ['nullable', 'in:xlsx'],
+        ]);
+        $to = $request->input('month_to') ?? LocalTime::today()->format('Y-m');
+        $from = $request->input('month_from') ?? Carbon::createFromFormat('Y-m-d', "{$to}-01")->subMonths(11)->format('Y-m');
+        $table = $history->table($employee, $from, $to);
+
+        return TableWorkbook::download(
+            "Riwayat Upah {$employee->name} {$from} sd {$to}.xlsx",
+            'Riwayat Upah Karyawan',
+            "{$employee->name} - periode {$from} s.d. {$to}",
+            $table['headers'],
+            $table['rows'],
+        );
     }
 
     /**

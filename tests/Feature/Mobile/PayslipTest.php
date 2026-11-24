@@ -100,6 +100,17 @@ class PayslipTest extends TestCase
             ->assertJsonPath('data.receipt.status', 'published');
         $this->postJson('/api/v1/payslips/2026-10/notify')->assertOk()->assertJsonPath('data.notified', 1);
 
+        // Saringan status banyak nilai, kirim ulang ke satu karyawan, PDF admin (desain v2 Tambahan I2).
+        $this->getJson('/api/v1/payslips?period=2026-10&status[]=opened&status[]=published')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/payslips?period=2026-10&status=downloaded,no_account')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/payslips?period=2026-10&status=hilang')->assertStatus(422);
+        $this->postJson('/api/v1/payslips/2026-10/notify', ['employee_ids' => [$this->siti->id]])->assertOk()->assertJsonPath('data.notified', 1);
+        $this->postJson('/api/v1/payslips/2026-10/notify', ['employee_ids' => ['tidak-ada']])->assertOk()->assertJsonPath('data.notified', 0);
+        $response = $this->get("/api/v1/payslips/2026-10/{$this->siti->id}/pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString('Slip Upah Siti Rahmawati 2026-10.pdf', (string) $response->headers->get('Content-Disposition'));
+        $this->assertNull(PayslipReceipt::query()->value('downloaded_at'));
+        $this->getJson("/api/v1/payslips/2026-09/{$this->siti->id}/pdf")->assertNotFound();
+
         // Admin Sub Unit tidak punya layanan-mandiri.atur.
         Auth::forgetGuards();
         Sanctum::actingAs(User::factory()->subUnitAdmin()->create());

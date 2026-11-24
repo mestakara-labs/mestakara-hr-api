@@ -199,6 +199,21 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 - `GET /employees/{id}/payroll-history/trend?year=`, `GET /employees/{id}/payroll-history/{period}` (404 bila tidak ada di
   Daftar Upah). Rincian menambah `status`, `gross_pay`, `total_deductions`, `warnings`.
 
+- Tambahan F2 (24 Nov, Detail Upah Karyawan):
+  - `payroll-history`: `employee` tambah `base_salary`, `daily_rate` (null tanpa `upah.kelola`), `work_days` (HKE),
+    `cost_center_code`, `bank.account_holder` (`sub_unit` sudah ada dari bentuk Bagian A). Data diambil dari baris bulan
+    terakhir, dilengkapi periode dikunci terakhir. Item tambah `base_pay`, `overtime_minutes` (reguler + DW dari tabel lembur),
+    `allowance` (operasional & jabatan + insentif/premi), `meal_allowance`. `summary` tambah `total_overtime_minutes`,
+    `total_present_days`.
+  - `payroll-history/{period}`: tiap baris `earnings`/`deductions` punya `note` (null bila tidak ada): Gaji Upah harian
+    "21 hari × Rp200.000" (tanpa rupiah bila tanpa `upah.kelola`: "21 hari"), bulanan terpotong "aktif 20 dari 31 hari";
+    Lembur "3 jam" / "2,5 jam"; Uang Makan "21 hari K × Rp15.000". `wage_info` tambah `active_days`, `calendar_days`; tambah
+    `locked_at` (ISO +07:00, null bila draf), `payroll_group_name`, `cost_center_code`, `bank: { name, account_masked,
+    account_holder }`.
+  - `GET /employees/{id}/payroll-history/export?month_from&month_to&format=xlsx` (`karyawan.lihat` + `upah.kelola`; bawaan 12
+    bulan terakhir, maks. 24) — kolom Periode, K, HKE, Gaji Upah, Lembur, Lembur (jam), Tunjangan, Uang Makan, Jumlah,
+    Potongan, Diterima, Status + baris Total. File "Riwayat Upah {nama} YYYY-MM sd YYYY-MM.xlsx".
+
 ### G. Lokasi Absen
 - `GET /attendance-locations/{id}` (`lokasi-absen.kelola`) — item + `recent_events`.
 - Item daftar + `events_this_month, outside_area_this_month, needs_review, review_reasons, last_used_at, updated_at,
@@ -208,6 +223,13 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 ### I. Akun & Perangkat, Slip, audit
 - `GET /mobile-accounts/summary` — field lama + `active_by_status, inactive_accounts, casual, devices, needs_help`.
 - `GET /mobile-accounts/export` (`akun-mobile.lihat`, query sama dengan daftar) → "Akun & Perangkat - YYYY-MM-DD.xlsx".
+- Tambahan I2 (24 Nov, tab Slip di Aplikasi):
+  - `GET /payslips` — `status` banyak nilai (`status[]=` atau `status=a,b`; `published|opened|downloaded|no_account`) dan
+    `per_page=all`.
+  - `POST /payslips/{period}/notify` `{ employee_ids?: [] }` — dengan daftar: dikirim ke karyawan itu (meski sudah membuka);
+    tanpa: semua yang belum membuka (lama). Balas `{ notified }`.
+  - `GET /payslips/{period}/{employee}/pdf` (`layanan-mandiri.atur` + `upah.kelola`) — PDF slip yang sama dengan di aplikasi,
+    "Slip Upah {nama} YYYY-MM.pdf". 404 bila slip belum terbit. Tidak mengubah status dibuka/diunduh karyawan.
 - Entitas audit baru: `lembur` (disetujui, disesuaikan, ditolak), `absen-manual` (dibuat, dibatalkan). Nilai entitas & aksi
   mengikuti pola kode yang sudah ada (kebab-case bahasa Indonesia), bukan `absen_manual` / `approved` seperti di draf.
 

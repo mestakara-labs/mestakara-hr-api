@@ -152,6 +152,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     });
     Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
         Route::get('/employees/{employee}/payroll-history', [EmployeeHistoryController::class, 'payroll']);
+        Route::get('/employees/{employee}/payroll-history/export', [EmployeeHistoryController::class, 'payrollExport'])->middleware('can:upah.kelola');
         Route::get('/employees/{employee}/payroll-history/trend', [EmployeeHistoryController::class, 'trend']);
         Route::get('/employees/{employee}/payroll-history/{period}', [EmployeeHistoryController::class, 'period']);
     });
@@ -385,6 +386,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/payslips', [PayslipController::class, 'index']);
         Route::get('/payslips/summary', [PayslipController::class, 'summary']);
         Route::get('/payslips/{period}/{employee}', [PayslipController::class, 'show']);
+        Route::get('/payslips/{period}/{employee}/pdf', [PayslipController::class, 'pdf'])->middleware('can:upah.kelola');
         Route::post('/payslips/{period}/publish', [PayslipController::class, 'publish']);
         Route::post('/payslips/{period}/notify', [PayslipController::class, 'notify']);
     });

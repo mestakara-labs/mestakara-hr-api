@@ -129,12 +129,18 @@ class EmployeeHistoryTest extends TestCase
 
     public function test_payroll_history_uses_locked_snapshot_and_hides_amounts_without_payroll_ability(): void
     {
-        PayrollPeriod::query()->create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked, 'locked_at' => now()]);
+        OvertimeEntry::query()->create([
+            'employee_id' => $this->siti->id, 'date' => '2026-10-14', 'start_time' => '16:00', 'end_time' => '19:00',
+            'duration_minutes' => 180, 'overtime_type' => 'reguler', 'description' => 'Panen', 'source' => 'manual',
+        ]);
+        PayrollPeriod::query()->create(['period' => '2026-10', 'status' => PayrollPeriodStatus::Locked, 'locked_at' => '2026-11-02 08:30:00']);
         PayrollSnapshotRow::query()->create([
             'period' => '2026-10', 'employee_id' => $this->siti->id, 'name' => 'Siti', 'employment_status' => 'Karyawan Casual',
-            'bank_name' => 'Bank Mandiri', 'account_number' => '1234567894821', 'wage_type' => 'Harian', 'payroll_group_name' => 'Casual Kebun',
-            'hke' => 22, 'present_days' => 21, 'base_pay' => 4250000, 'regular_overtime_pay' => 270200, 'overtime_pay' => 270200,
-            'gross' => 4520200, 'bpjs' => 170000, 'deductions_total' => 170000, 'net' => 4350200,
+            'bank_name' => 'Bank Mandiri', 'account_number' => '1234567894821', 'account_name' => 'Siti Aminah', 'wage_type' => 'Harian',
+            'payroll_group_name' => 'Casual Kebun', 'cost_center_code' => 'CC-01', 'base_salary' => 5000000, 'daily_rate' => 200000,
+            'hke' => 22, 'present_days' => 21, 'active_days' => 31, 'calendar_days' => 31, 'base_pay' => 4200000,
+            'regular_overtime_pay' => 270200, 'overtime_pay' => 270200, 'operational_allowance' => 100000, 'incentive' => 50000,
+            'meal_allowance' => 315000, 'gross' => 4935200, 'bpjs' => 170000, 'deductions_total' => 170000, 'net' => 4765200,
         ]);
         Sanctum::actingAs(User::factory()->create());
 
@@ -142,28 +148,52 @@ class EmployeeHistoryTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.items.1.period', '2026-10')
             ->assertJsonPath('data.items.1.status', 'locked')
-            ->assertJsonPath('data.items.1.net_pay', 4350200)
+            ->assertJsonPath('data.items.1.net_pay', 4765200)
+            ->assertJsonPath('data.items.1.base_pay', 4200000)
+            ->assertJsonPath('data.items.1.overtime_minutes', 180)
+            ->assertJsonPath('data.items.1.allowance', 150000)
+            ->assertJsonPath('data.items.1.meal_allowance', 315000)
             ->assertJsonPath('data.items.0.status', 'draft')
             ->assertJsonPath('data.summary.months', 2)
-            ->assertJsonPath('data.employee.bank.account_masked', '•••• 4821');
+            ->assertJsonPath('data.summary.total_overtime_minutes', 180)
+            ->assertJsonPath('data.employee.sub_unit.name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.employee.bank', ['name' => 'Bank Mandiri', 'account_masked' => '•••• 4821', 'account_holder' => 'Siti Aminah']);
+        // Bulan terakhir (November, draf) belum punya skema upah di uji ini; data tetap dari periode dikunci terakhir.
+        $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history?month_from=2026-10&month_to=2026-10")
+            ->assertJsonPath('data.employee.daily_rate', 200000)
+            ->assertJsonPath('data.employee.work_days', 22)
+            ->assertJsonPath('data.employee.cost_center_code', 'CC-01')
+            ->assertJsonPath('data.summary.total_present_days', 21);
 
         $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/trend?year=2026")
             ->assertOk()
             ->assertJsonPath('data.months.9.period', '2026-10')
-            ->assertJsonPath('data.months.9.net_pay', 4350200)
+            ->assertJsonPath('data.months.9.net_pay', 4765200)
             ->assertJsonPath('data.months.9.is_estimate', false)
             ->assertJsonPath('data.months.10.is_estimate', true);
 
         $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/2026-10")
             ->assertOk()
             ->assertJsonPath('data.wage_info.work_days', 22)
-            ->assertJsonPath('data.earnings.1', ['label' => 'Lembur Reguler', 'amount' => 270200])
-            ->assertJsonPath('data.net_pay', 4350200);
+            ->assertJsonPath('data.earnings.0', ['label' => 'Gaji Upah', 'amount' => 4200000, 'note' => '21 hari × Rp200.000'])
+            ->assertJsonPath('data.earnings.1', ['label' => 'Lembur Reguler', 'amount' => 270200, 'note' => '3 jam'])
+            ->assertJsonPath('data.earnings.4', ['label' => 'Uang Makan', 'amount' => 315000, 'note' => '21 hari K × Rp15.000'])
+            ->assertJsonPath('data.wage_info.active_days', 31)
+            ->assertJsonPath('data.wage_info.calendar_days', 31)
+            ->assertJsonPath('data.locked_at', '2026-11-02T15:30:00+07:00')
+            ->assertJsonPath('data.payroll_group_name', 'Casual Kebun')
+            ->assertJsonPath('data.cost_center_code', 'CC-01')
+            ->assertJsonPath('data.bank.account_holder', 'Siti Aminah')
+            ->assertJsonPath('data.net_pay', 4765200);
+        $response = $this->get("/api/v1/employees/{$this->siti->id}/payroll-history/export?month_from=2026-10&month_to=2026-11&format=xlsx")->assertOk();
+        $this->assertStringContainsString('Riwayat Upah Siti 2026-10 sd 2026-11.xlsx', (string) $response->headers->get('Content-Disposition'));
 
         Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
         $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/2026-10")
             ->assertOk()
-            ->assertJsonPath('data.net_pay', null);
+            ->assertJsonPath('data.net_pay', null)
+            ->assertJsonPath('data.earnings.0.note', '21 hari');
+        $this->get("/api/v1/employees/{$this->siti->id}/payroll-history/export")->assertForbidden();
         $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-calendar?month=2026-11")->assertOk();
 
         Sanctum::actingAs(User::factory()->subUnitAdmin(SubUnit::factory()->create())->create());

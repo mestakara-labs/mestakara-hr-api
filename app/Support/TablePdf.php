@@ -15,10 +15,11 @@ class TablePdf
     /**
      * @param  list<string>  $headers  judul kolom (tanpa "No")
      * @param  iterable<list<string|int|float|null>>  $rows
+     * @param  list<array{title: string, headers: list<string>, rows: iterable<list<string|int|float|null>>}>  $sections  tabel tambahan di bawahnya
      */
-    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows): Response
+    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows, array $sections = []): Response
     {
-        return response(self::make($title, $note, $headers, $rows), 200, [
+        return response(self::make($title, $note, $headers, $rows, $sections), 200, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'attachment; filename="'.Str::ascii($fileName).'"; filename*=UTF-8\'\''.rawurlencode($fileName),
         ]);
@@ -27,8 +28,36 @@ class TablePdf
     /**
      * @param  list<string>  $headers
      * @param  iterable<list<string|int|float|null>>  $rows
+     * @param  list<array{title: string, headers: list<string>, rows: iterable<list<string|int|float|null>>}>  $sections
      */
-    public static function make(string $title, ?string $note, array $headers, iterable $rows): string
+    public static function make(string $title, ?string $note, array $headers, iterable $rows, array $sections = []): string
+    {
+        $extra = '';
+        foreach ($sections as $section) {
+            $extra .= '<div class="section">'.e($section['title']).'</div>'.self::table($section['headers'], $section['rows']);
+        }
+
+        $html = '<!doctype html><html><head><meta charset="utf-8"><style>'
+            .'body{font-family:"'.DocumentStyle::FONT.'","DejaVu Sans",sans-serif;font-size:8pt;margin:20px 16px}'
+            .'.company{font-weight:bold}.title{font-weight:bold;font-size:12pt;margin:6px 0 2px}.note{margin-bottom:8px}'
+            .'table{border-collapse:collapse;width:100%}th,td{border:0.5px solid #555;padding:2px 4px;vertical-align:top}'
+            .'th{background:#d9d9d9}.num{text-align:right}.section{font-weight:bold;margin:12px 0 4px}'
+            .'</style></head><body>'
+            .'<div class="company">'.e(DocumentStyle::COMPANY).'</div>'
+            .'<div class="title">'.e($title).'</div>'
+            .($note === null ? '' : '<div class="note">'.e($note).'</div>')
+            .self::table($headers, $rows)
+            .$extra
+            .'</body></html>';
+
+        return app(PdfRenderer::class)->render($html, 'landscape');
+    }
+
+    /**
+     * @param  list<string>  $headers
+     * @param  iterable<list<string|int|float|null>>  $rows
+     */
+    private static function table(array $headers, iterable $rows): string
     {
         $head = '<th>No</th>'.implode('', array_map(fn (string $header) => '<th>'.e($header).'</th>', $headers));
         $body = '';
@@ -45,18 +74,6 @@ class TablePdf
             $body .= "<tr><td class=\"num\">{$number}</td>".implode('', $cells).'</tr>';
         }
 
-        $html = '<!doctype html><html><head><meta charset="utf-8"><style>'
-            .'body{font-family:"'.DocumentStyle::FONT.'","DejaVu Sans",sans-serif;font-size:8pt;margin:20px 16px}'
-            .'.company{font-weight:bold}.title{font-weight:bold;font-size:12pt;margin:6px 0 2px}.note{margin-bottom:8px}'
-            .'table{border-collapse:collapse;width:100%}th,td{border:0.5px solid #555;padding:2px 4px;vertical-align:top}'
-            .'th{background:#d9d9d9}.num{text-align:right}'
-            .'</style></head><body>'
-            .'<div class="company">'.e(DocumentStyle::COMPANY).'</div>'
-            .'<div class="title">'.e($title).'</div>'
-            .($note === null ? '' : '<div class="note">'.e($note).'</div>')
-            ."<table><thead><tr>{$head}</tr></thead><tbody>{$body}</tbody></table>"
-            .'</body></html>';
-
-        return app(PdfRenderer::class)->render($html, 'landscape');
+        return "<table><thead><tr>{$head}</tr></thead><tbody>{$body}</tbody></table>";
     }
 }

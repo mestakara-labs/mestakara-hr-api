@@ -9,6 +9,7 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -22,6 +23,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *   baris 6 …   data
  *
  * Angka (int/float) ditulis sebagai angka dengan format ribuan; teks selalu teks (NIK tidak berubah jadi angka).
+ * $sections = tabel tambahan (mis. ringkasan), masing-masing di lembar sendiri dengan susunan yang sama.
  */
 class TableWorkbook
 {
@@ -32,10 +34,11 @@ class TableWorkbook
     /**
      * @param  list<string>  $headers  judul kolom (tanpa "No")
      * @param  iterable<list<string|int|float|null>>  $rows
+     * @param  list<array{title: string, headers: list<string>, rows: iterable<list<string|int|float|null>>}>  $sections
      */
-    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows): BinaryFileResponse
+    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows, array $sections = []): BinaryFileResponse
     {
-        $path = self::write($title, $note, $headers, $rows);
+        $path = self::write($title, $note, $headers, $rows, $sections);
 
         return response()
             ->file($path, [
@@ -50,12 +53,31 @@ class TableWorkbook
      *
      * @param  list<string>  $headers
      * @param  iterable<list<string|int|float|null>>  $rows
+     * @param  list<array{title: string, headers: list<string>, rows: iterable<list<string|int|float|null>>}>  $sections
      */
-    public static function write(string $title, ?string $note, array $headers, iterable $rows): string
+    public static function write(string $title, ?string $note, array $headers, iterable $rows, array $sections = []): string
     {
         $spreadsheet = new Spreadsheet;
         $spreadsheet->getDefaultStyle()->getFont()->setName(DocumentStyle::FONT)->setSize(DocumentStyle::FONT_SIZE);
-        $sheet = $spreadsheet->getActiveSheet();
+        self::fillSheet($spreadsheet->getActiveSheet(), $title, $note, $headers, $rows);
+        foreach ($sections as $section) {
+            self::fillSheet($spreadsheet->createSheet(), $section['title'], $note, $section['headers'], $section['rows']);
+        }
+        $spreadsheet->setActiveSheetIndex(0);
+
+        $path = tempnam(sys_get_temp_dir(), 'tabel-');
+        (new Xlsx($spreadsheet))->save($path);
+        $spreadsheet->disconnectWorksheets();
+
+        return $path;
+    }
+
+    /**
+     * @param  list<string>  $headers
+     * @param  iterable<list<string|int|float|null>>  $rows
+     */
+    private static function fillSheet(Worksheet $sheet, string $title, ?string $note, array $headers, iterable $rows): void
+    {
         $sheet->setTitle(mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/', ' ', $title), 0, 31));
 
         $sheet->setCellValueExplicit('A1', $title, DataType::TYPE_STRING);
@@ -99,11 +121,5 @@ class TableWorkbook
         ExcelColumnFit::apply($sheet, self::HEADER_ROW, $row);
         $sheet->freezePane('A'.(self::HEADER_ROW + 1));
         $sheet->setSelectedCell('A1');
-
-        $path = tempnam(sys_get_temp_dir(), 'tabel-');
-        (new Xlsx($spreadsheet))->save($path);
-        $spreadsheet->disconnectWorksheets();
-
-        return $path;
     }
 }

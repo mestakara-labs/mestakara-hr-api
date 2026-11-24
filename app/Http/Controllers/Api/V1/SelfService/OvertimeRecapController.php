@@ -2,32 +2,27 @@
 
 namespace App\Http\Controllers\Api\V1\SelfService;
 
-use App\Enums\EmploymentStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\SelfService\OvertimeRecapRequest;
 use App\Models\Employee;
 use App\Services\SelfService\OvertimeRecap;
 use App\Support\ApiResponse;
-use App\Support\LocalTime;
 use App\Support\Paginated;
-use App\Support\SubUnitAccess;
 use App\Support\TablePdf;
 use App\Support\TableWorkbook;
-use Closure;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
-use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * REKAP LEMBUR (desain v2 Bagian D, lembur.rekap). Hanya lembur DISETUJUI dari Approval Lembur.
  *
- *   GET /overtime-recap?date_from=&date_to=&search=&sub_unit_id=&employment_status=&division_id=&work_group_id=
- *       &placement_object_id=&sort=&page=&per_page=        per karyawan; meta.totals untuk seluruh hasil saringan
- *   GET /overtime-recap/summary                             kartu + per sub unit + per minggu + periode sebelumnya
- *   GET /overtime-recap/export?format=xlsx|pdf&layout=per_employee|per_date
- *   GET /overtime-recap/{employee}?date_from=&date_to=      rincian per tanggal + yang masih menunggu
+ *   GET /overtime-recap                     per karyawan (query: OvertimeRecapRequest); meta.totals seluruh hasil saringan
+ *   GET /overtime-recap/summary             kartu + per sub unit / status karyawan / minggu + bulan sebelumnya
+ *   GET /overtime-recap/export?format=xlsx|pdf&layout=per_employee|per_date&include_summary=1
+ *   GET /overtime-recap/{employee}?date_from=&date_to=          rincian per tanggal + summary + yang masih menunggu
+ *   GET /overtime-recap/{employee}/export?date_from=&date_to=&format=pdf|xlsx
  *
  * Bawaan rentang: bulan berjalan. Admin Sub Unit: sub unitnya (filter sub unit lain = 403).
  */
@@ -38,9 +33,9 @@ class OvertimeRecapController extends Controller
     /**
      * Rekap lembur per karyawan
      */
-    public function index(Request $request): JsonResponse
+    public function index(OvertimeRecapRequest $request): JsonResponse
     {
-        $filters = $this->filters($request);
+        $filters = $request->filters();
         $items = $this->recap->perEmployee($filters);
 
         return ApiResponse::success(
@@ -52,19 +47,54 @@ class OvertimeRecapController extends Controller
     /**
      * Ringkasan rekap lembur
      */
-    public function summary(Request $request): JsonResponse
+    public function summary(OvertimeRecapRequest $request): JsonResponse
     {
-        return ApiResponse::success($this->recap->summary($this->filters($request)), 'Ringkasan rekap lembur.');
+        return ApiResponse::success($this->recap->summary($request->filters()), 'Ringkasan rekap lembur.');
     }
 
     /**
      * Rincian lembur satu karyawan
      */
-    public function show(Request $request, Employee $employee): JsonResponse
+    public function show(OvertimeRecapRequest $request, Employee $employee): JsonResponse
     {
-        $filters = $this->filters($request);
+        return ApiResponse::success($this->recap->employee($employee, $request->filters()), 'Rincian lembur karyawan.');
+    }
 
-        return ApiResponse::success($this->recap->employee($employee, $filters), 'Rincian lembur karyawan.');
+    /**
+     * Ekspor rincian lembur satu karyawan (PDF / Excel)
+     *
+     * Bawaan PDF. Nama file di header Content-Disposition.
+     */
+    public function exportEmployee(OvertimeRecapRequest $request, Employee $employee): BinaryFileResponse|Response
+    {
+        $filters = $request->filters();
+        $detail = $this->recap->employee($employee, $filters);
+        $from = Carbon::parse($filters['date_from']);
+        $to = Carbon::parse($filters['date_to']);
+        $headers = ['Tanggal', 'Shift', 'Absen Pulang', 'Jam Diajukan', 'Jam Disetujui', 'Menit Diajukan', 'Menit Disetujui', 'Biaya',
+            'Atasan', 'Disetujui Oleh', 'Disesuaikan'];
+        $rows = array_map(fn (array $item) => [
+            Carbon::parse($item['date'])->format('d-m-Y'),
+            $item['shift'] === null ? null : "{$item['shift']['name']} ({$item['shift']['start']}-{$item['shift']['end']})",
+            $item['clock_out_at'],
+            "{$item['requested']['start']}-{$item['requested']['end']}", "{$item['approved']['start']}-{$item['approved']['end']}",
+            $item['requested']['duration_minutes'], $item['approved']['duration_minutes'], (int) $item['cost'],
+            $item['supervisor']['name'] ?? null, $item['approved_by']['name'] ?? null, $item['is_adjusted'] ? 'Ya' : 'Tidak',
+        ], $detail['items']);
+        $summary = $detail['summary'];
+        $rows[] = ['Total', null, null, null, null, $summary['requested_minutes'], $summary['approved_minutes'], $summary['total_cost'], null, null, null];
+
+        $identity = $detail['employee'];
+        $name = "Rekap Lembur {$employee->name} {$from->format('Y-m-d')} sd {$to->format('Y-m-d')}";
+        $note = implode(' · ', array_filter([
+            $identity['name'], $identity['nik'] ? "NIK {$identity['nik']}" : null, $identity['sub_unit']['name'] ?? null,
+            "Periode {$from->format('d-m-Y')} s.d. {$to->format('d-m-Y')}",
+            "{$summary['overtime_count']} lembur disetujui dari {$summary['requested_count']} pengajuan",
+        ]));
+
+        return $request->input('format', 'pdf') === 'xlsx'
+            ? TableWorkbook::download("{$name}.xlsx", 'Rekap Lembur Karyawan', $note, $headers, $rows)
+            : TablePdf::download("{$name}.pdf", 'Rekap Lembur Karyawan', $note, $headers, $rows);
     }
 
     /**
@@ -72,13 +102,9 @@ class OvertimeRecapController extends Controller
      *
      * Mengirim file, bukan JSON. Nama file di header Content-Disposition.
      */
-    public function export(Request $request): BinaryFileResponse|Response
+    public function export(OvertimeRecapRequest $request): BinaryFileResponse|Response
     {
-        $request->validate([
-            'format' => ['nullable', Rule::in(['xlsx', 'pdf'])],
-            'layout' => ['nullable', Rule::in(['per_employee', 'per_date'])],
-        ]);
-        $filters = $this->filters($request);
+        $filters = $request->filters();
         $from = Carbon::parse($filters['date_from']);
         $to = Carbon::parse($filters['date_to']);
         $perDate = $request->input('layout') === 'per_date';
@@ -107,40 +133,40 @@ class OvertimeRecapController extends Controller
         $name = "Rekap Lembur {$from->format('Y-m-d')} sd {$to->format('Y-m-d')}";
         $note = "Periode {$from->format('d-m-Y')} s.d. {$to->format('d-m-Y')}".($perDate ? ' (per tanggal)' : ' (per karyawan)');
 
+        $sections = $request->boolean('include_summary') ? $this->summarySections($filters) : [];
+
         return $request->input('format') === 'pdf'
-            ? TablePdf::download("{$name}.pdf", 'Rekap Lembur', $note, $headers, $rows)
-            : TableWorkbook::download("{$name}.xlsx", 'Rekap Lembur', $note, $headers, $rows);
+            ? TablePdf::download("{$name}.pdf", 'Rekap Lembur', $note, $headers, $rows, $sections)
+            : TableWorkbook::download("{$name}.xlsx", 'Rekap Lembur', $note, $headers, $rows, $sections);
     }
 
-    /** @return array<string, mixed> */
-    private function filters(Request $request): array
+    /**
+     * Bagian ringkasan ekspor: per subunit & per status karyawan.
+     *
+     * @return list<array{title: string, headers: list<string>, rows: list<list<string|int|null>>}>
+     */
+    private function summarySections(array $filters): array
     {
-        $request->validate([
-            'date_from' => ['nullable', 'date_format:Y-m-d'],
-            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from', function (string $attribute, mixed $value, Closure $fail) use ($request) {
-                if ($request->filled('date_from') && strtotime((string) $value) - strtotime((string) $request->input('date_from')) > 366 * 86400) {
-                    $fail('Rentang tanggal maksimal 1 tahun');
-                }
-            }],
-            'search' => ['nullable', 'string', 'max:100'],
-            'sub_unit_id' => ['nullable', 'string'],
-            'employment_status' => ['nullable', Rule::in(EmploymentStatus::values())],
-            'division_id' => ['nullable', 'string'],
-            'work_group_id' => ['nullable', 'string'],
-            'placement_object_id' => ['nullable', 'string'],
-            'sort' => ['nullable', Rule::in(['employee', '-employee', 'total_cost', '-total_cost', 'approved_minutes', '-approved_minutes', 'overtime_count', '-overtime_count'])],
-            'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
-        ]);
-        if ($request->filled('sub_unit_id')) {
-            app(SubUnitAccess::class)->ensureSubUnit($request->input('sub_unit_id'));
-        }
-        $month = LocalTime::today();
+        $summary = $this->recap->summary($filters);
+        $total = ['Total', $summary['overtime_count'], $summary['total_minutes'], $summary['total_cost']];
 
         return [
-            ...$request->only(['search', 'sub_unit_id', 'employment_status', 'division_id', 'work_group_id', 'placement_object_id', 'sort']),
-            'date_from' => $request->input('date_from') ?? $month->copy()->startOfMonth()->toDateString(),
-            'date_to' => $request->input('date_to') ?? $month->copy()->endOfMonth()->toDateString(),
+            [
+                'title' => 'Ringkasan per Subunit',
+                'headers' => ['Subunit', 'Menit Disetujui', 'Total Biaya'],
+                'rows' => [
+                    ...array_map(fn (array $row) => [$row['name'] ?? '-', $row['minutes'], $row['cost']], $summary['cost_by_sub_unit']),
+                    ['Total', $summary['total_minutes'], $summary['total_cost']],
+                ],
+            ],
+            [
+                'title' => 'Ringkasan per Status Karyawan',
+                'headers' => ['Status Karyawan', 'Jumlah Lembur', 'Menit Disetujui', 'Total Biaya'],
+                'rows' => [
+                    ...array_map(fn (array $row) => [$row['name'], $row['count'], $row['minutes'], $row['cost']], $summary['cost_by_employment_status']),
+                    $total,
+                ],
+            ],
         ];
     }
 }

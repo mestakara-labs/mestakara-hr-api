@@ -423,6 +423,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/overtime-recap/summary', [OvertimeRecapController::class, 'summary']);
         Route::get('/overtime-recap/export', [OvertimeRecapController::class, 'export']);
         Route::get('/overtime-recap/{employee}', [OvertimeRecapController::class, 'show'])->middleware('sub-unit');
+        Route::get('/overtime-recap/{employee}/export', [OvertimeRecapController::class, 'exportEmployee'])->middleware('sub-unit');
     });
 });
 

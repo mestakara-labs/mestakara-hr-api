@@ -133,6 +133,24 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
   approved_at, is_adjusted }], pending: { count, minutes } }`.
 - `GET /overtime-recap/export?format=xlsx|pdf&layout=per_employee|per_date` → file
   "Rekap Lembur YYYY-MM-DD sd YYYY-MM-DD.xlsx|pdf".
+- Tambahan D (24 Nov):
+  - Bawaan `sort=-total_cost`. Item tambah `payroll_period` ("YYYY-MM", bulan tanggal lembur terakhir).
+  - Saringan banyak nilai (`x[]=` atau `x=a,b`): `employment_status[]` (satu nilai = filter halaman), `position_title[]`,
+    `division_name[]`, `sub_unit_ids[]`, `placement_object_name[]`, `work_group_name[]`, `payroll_status[]`
+    (`included|not_included|locked`; `meta.totals` ikut tersaring). Dinilai pada tanggal lembur.
+  - `summary` tambah `requested_minutes`, `overtime_count`, `cost_by_employment_status: [{name, cost, minutes, count}]`
+    (urut biaya, termasuk status berbiaya 0 yang punya karyawan aktif), `employees: { active_total, once, twice, three_plus,
+    longest_minutes }`. `active_total` = karyawan (bukan "Belum Aktif") yang punya penugasan beririsan dengan rentang dalam
+    cakupan sub unit / status karyawan / bidang.
+  - `previous_period` = tanggal yang sama di bulan sebelumnya (1–22 Nov → 1–22 Okt; 31 Mar → 28/29 Feb) + `employees_count`,
+    `overtime_count`.
+  - `GET /overtime-recap/{employee}`: item tambah `shift: {code, name, start, end} | null`, `clock_out_at`, `supervisor: {name} |
+    null` (atasan yang menyetujui); tambah `summary: { overtime_count, requested_minutes, approved_minutes, total_cost,
+    requested_count }` (`requested_count` = semua pengajuan lembur di rentang, termasuk menunggu/ditolak).
+  - `GET /overtime-recap/export` tambah `include_summary=1`: Excel = lembar "Ringkasan per Subunit" & "Ringkasan per Status
+    Karyawan"; PDF = tabel ringkasan di bawah tabel utama.
+  - `GET /overtime-recap/{employee}/export?date_from&date_to&format=pdf|xlsx` (bawaan pdf) — rincian per tanggal + baris total.
+    File "Rekap Lembur {nama} YYYY-MM-DD sd YYYY-MM-DD.pdf|xlsx".
 
 ### E1. Rekap Daftar Hadir (`rekap-hadir.lihat`)
 - `GET /attendance-records` — `date_from`, `date_to` wajib (maks. 92 hari). Baris = semua `attendance_days` + jadwal kerja yang

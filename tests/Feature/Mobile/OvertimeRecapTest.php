@@ -71,18 +71,36 @@ class OvertimeRecapTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.meta.total', 2)
             ->assertJsonPath('data.meta.totals', ['overtime_count' => 3, 'requested_minutes' => 360, 'approved_minutes' => 300, 'total_cost' => 75500 + 20600 + 20600])
-            ->assertJsonPath('data.items.1.employee.name', 'Siti')
-            ->assertJsonPath('data.items.1.overtime_dates', ['2026-11-03', '2026-11-10'])
-            ->assertJsonPath('data.items.1.difference_minutes', -60)
-            ->assertJsonPath('data.items.1.hourly_rate', 13728)
-            ->assertJsonPath('data.items.1.total_cost', 96100)
-            ->assertJsonPath('data.items.1.payroll_status', 'included');
+            ->assertJsonPath('data.items.0.employee.name', 'Siti')
+            ->assertJsonPath('data.items.0.overtime_dates', ['2026-11-03', '2026-11-10'])
+            ->assertJsonPath('data.items.0.difference_minutes', -60)
+            ->assertJsonPath('data.items.0.hourly_rate', 13728)
+            ->assertJsonPath('data.items.0.total_cost', 96100)
+            ->assertJsonPath('data.items.0.payroll_status', 'included')
+            ->assertJsonPath('data.items.0.payroll_period', '2026-11');
+        $range = 'date_from=2026-11-01&date_to=2026-11-30';
+        $this->getJson("/api/v1/overtime-recap?{$range}&sort=employee")->assertJsonPath('data.items.0.employee.name', 'Budi');
+        $this->getJson("/api/v1/overtime-recap?{$range}&payroll_status[]=not_included")->assertJsonPath('data.meta.total', 0);
+        $this->getJson("/api/v1/overtime-recap?{$range}&payroll_status=included,locked")->assertJsonPath('data.meta.total', 2)->assertJsonPath('data.meta.totals.overtime_count', 3);
+        $this->getJson("/api/v1/overtime-recap?{$range}&sub_unit_ids[]={$this->malabar->id}")->assertJsonPath('data.meta.total', 1);
+        $this->getJson("/api/v1/overtime-recap?{$range}&employment_status=".urlencode($this->siti->employment_status))->assertJsonPath('data.meta.total', 2);
+        $this->getJson("/api/v1/overtime-recap?{$range}&work_group_name[]=Regu%20Tidak%20Ada")->assertJsonPath('data.meta.total', 0);
+        $this->getJson("/api/v1/overtime-recap?{$range}&employment_status=Tidak%20Ada")->assertStatus(422);
 
         $this->getJson('/api/v1/overtime-recap/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.total_minutes', 300)
             ->assertJsonPath('data.employees_count', 2)
-            ->assertJsonPath('data.previous_period.date_from', '2026-10-02')
+            ->assertJsonPath('data.requested_minutes', 360)
+            ->assertJsonPath('data.overtime_count', 3)
+            ->assertJsonPath('data.employees', ['active_total' => 2, 'once' => 1, 'twice' => 1, 'three_plus' => 0, 'longest_minutes' => 180])
+            ->assertJsonPath('data.cost_by_employment_status.0.name', $this->siti->employment_status)
+            ->assertJsonPath('data.cost_by_employment_status.0.cost', 116700)
+            ->assertJsonPath('data.cost_by_employment_status.0.count', 3)
+            ->assertJsonPath('data.previous_period.date_from', '2026-10-01')
+            ->assertJsonPath('data.previous_period.date_to', '2026-10-30')
+            ->assertJsonPath('data.previous_period.overtime_count', 0)
+            ->assertJsonPath('data.previous_period.employees_count', 0)
             ->assertJsonPath('data.cost_by_sub_unit.0.name', 'Kebun Kertamanah')
             ->assertJsonPath('data.cost_by_week.0.week_start', '2026-11-01');
 
@@ -91,10 +109,17 @@ class OvertimeRecapTest extends TestCase
             ->assertJsonCount(2, 'data.items')
             ->assertJsonPath('data.items.1.is_adjusted', true)
             ->assertJsonPath('data.items.1.calculation.total', 20600)
-            ->assertJsonPath('data.pending', ['count' => 1, 'minutes' => 60]);
+            ->assertJsonPath('data.pending', ['count' => 1, 'minutes' => 60])
+            ->assertJsonPath('data.summary', ['overtime_count' => 2, 'requested_minutes' => 300, 'approved_minutes' => 240, 'total_cost' => 96100, 'requested_count' => 4])
+            ->assertJsonPath('data.items.0.shift', null)
+            ->assertJsonPath('data.items.0.clock_out_at', null)
+            ->assertJsonPath('data.items.0.supervisor', null);
+        $response = $this->get("/api/v1/overtime-recap/{$this->siti->id}/export?{$range}")->assertOk();
+        $this->assertStringContainsString('Rekap Lembur Siti 2026-11-01 sd 2026-11-30.pdf', (string) $response->headers->get('Content-Disposition'));
+        $this->get("/api/v1/overtime-recap/{$this->siti->id}/export?{$range}&format=xlsx")->assertOk();
 
         foreach (['xlsx', 'pdf'] as $format) {
-            $response = $this->get("/api/v1/overtime-recap/export?date_from=2026-11-01&date_to=2026-11-30&format={$format}&layout=per_date")->assertOk();
+            $response = $this->get("/api/v1/overtime-recap/export?date_from=2026-11-01&date_to=2026-11-30&format={$format}&layout=per_date&include_summary=1")->assertOk();
             $this->assertStringContainsString("Rekap Lembur 2026-11-01 sd 2026-11-30.{$format}", (string) $response->headers->get('Content-Disposition'));
         }
 
@@ -105,5 +130,7 @@ class OvertimeRecapTest extends TestCase
             ->assertJsonPath('data.items.0.employee.name', 'Budi');
         $this->getJson("/api/v1/overtime-recap?sub_unit_id={$this->kertamanah->id}")->assertForbidden();
         $this->getJson("/api/v1/overtime-recap/{$this->siti->id}")->assertForbidden();
+        $this->get("/api/v1/overtime-recap/{$this->siti->id}/export")->assertForbidden();
+        $this->getJson("/api/v1/overtime-recap?sub_unit_ids[]={$this->kertamanah->id}")->assertForbidden();
     }
 }

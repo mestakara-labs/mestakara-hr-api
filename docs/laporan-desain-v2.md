@@ -107,6 +107,20 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 - `POST /overtime-requests/approve-bulk` `{ ids }` → `{ approved: [{id, cost}], failed: [{id, message}], totals: {count, minutes, cost} }`.
 - Biaya: `round(gaji_pokok ÷ hourly_divisor)` × jam dibayar, dibulatkan `rounding`; semua angka dari Pengaturan Lembur.
   Angka biaya `null` tanpa `upah.kelola`.
+- Tambahan C (24 Nov):
+  - Saringan banyak nilai (`x[]=` atau `x=a,b`): `status[]`, `employment_status[]`, `position_title[]`, `division_name[]`,
+    `sub_unit_ids[]`, `placement_object_name[]`, `work_group_name[]`, `supervisor_name[]`, `supervisor_decision[]`
+    (`approved|rejected|pending`); dinilai pada tanggal lembur. `search` = nama / NIK / No. Registrasi / nomor.
+  - `sort` = `employee|date|approved_cost|submitted_at` (`-` turun), bawaan `-submitted_at`. `approved_cost` kosong (belum
+    disetujui) selalu di bawah. Item tambah `submitted_at` (ISO +07:00).
+  - `summary.adjusted: { count, minutes_diff, cost_diff }` — lembur disetujui yang disesuaikan (saringan sama dengan ringkasan);
+    selisih = disetujui − diajukan. `cost_diff` null tanpa `upah.kelola`.
+  - `POST /overtime-requests/reject-bulk` `{ ids, reason_code, reason, note_for_employee? }` → `{ rejected: [{id}], failed:
+    [{id, message}] }`, aturan & audit sama dengan tolak satuan.
+  - `GET /overtime-requests/export` — Excel 26 kolom: Karyawan, NIK, No. Registrasi, Status Karyawan, Jabatan, Bidang, Subunit,
+    Objek Penempatan, Regu, Tanggal, Diajukan, Mulai/Selesai/Durasi Diajukan (menit), Mulai/Selesai/Durasi Disetujui (menit),
+    Absen Pulang, Tarif Dasar/Jam, Biaya Diajukan, Biaya Disetujui, Selisih, Alasan Lembur, Atasan, Keputusan Atasan, Status.
+    Biaya kosong tanpa `upah.kelola`. File "Approval Lembur YYYY-MM-DD sd YYYY-MM-DD.xlsx".
 
 ### D. Rekap Lembur (`lembur.rekap`) — hanya lembur disetujui
 - `GET /overtime-recap?date_from&date_to&(query umum)&sort(employee|total_cost|approved_minutes|overtime_count, "-" turun)`

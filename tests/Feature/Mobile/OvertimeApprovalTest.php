@@ -157,4 +157,47 @@ class OvertimeApprovalTest extends TestCase
             ->assertJsonPath('data.approved_cost_by.sub_unit.0.cost', 96100)
             ->assertJsonPath('data.approved_cost_by.employment_status.0.count', 2);
     }
+
+    public function test_server_table_filters_sort_adjusted_summary_reject_bulk_and_export(): void
+    {
+        OvertimeSetting::current()->update(['time_step_minutes' => 30]);
+        $adjusted = $this->overtime();
+        $this->travel(1)->hours();
+        $pending = $this->overtime(['start_date' => '2026-11-13', 'end_date' => '2026-11-13', 'start_time' => '16:00', 'end_time' => '17:00']);
+        $this->travel(1)->hours();
+        $waiting = $this->overtime(['status' => 'pending_supervisor', 'supervisor_decision' => null, 'start_time' => '20:00', 'end_time' => '21:00']);
+        Sanctum::actingAs(User::factory()->create());
+        $this->postJson("/api/v1/overtime-requests/{$adjusted->id}/approve", ['start' => '16:00', 'end' => '18:30', 'adjustment_reason' => 'Melebihi jam absen pulang'])
+            ->assertOk();
+
+        $this->getJson('/api/v1/overtime-requests')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.id', $waiting->id)
+            ->assertJsonPath('data.items.0.submitted_at', now()->setTimezone('Asia/Jakarta')->toIso8601String());
+        $this->getJson('/api/v1/overtime-requests?sort=-approved_cost')->assertJsonPath('data.items.0.id', $adjusted->id);
+        $this->getJson('/api/v1/overtime-requests?sort=date')->assertJsonPath('data.items.2.id', $pending->id);
+        $this->getJson('/api/v1/overtime-requests?status=pending_hr,approved')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/overtime-requests?supervisor_decision[]=pending')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $waiting->id);
+        $this->getJson('/api/v1/overtime-requests?employment_status[]='.urlencode($this->siti->employment_status))->assertJsonPath('data.meta.total', 3);
+        $this->getJson('/api/v1/overtime-requests?division_name[]=Bidang%20Tidak%20Ada')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/overtime-requests?sub_unit_ids[]='.$this->kertamanah->id)->assertJsonPath('data.meta.total', 3);
+        $this->getJson('/api/v1/overtime-requests?supervisor_name[]=Orang%20Lain')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/overtime-requests?search=LBR-2026-11-0002')->assertJsonPath('data.meta.total', 1);
+
+        $this->getJson('/api/v1/overtime-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('data.adjusted', ['count' => 1, 'minutes_diff' => -30, 'cost_diff' => -13700]);
+
+        $this->postJson('/api/v1/overtime-requests/reject-bulk', ['ids' => [$pending->id, $adjusted->id, 'tidak-ada'], 'reason_code' => 'not_needed', 'reason' => 'Tidak diperlukan'])
+            ->assertOk()
+            ->assertJsonPath('data.rejected', [['id' => $pending->id]])
+            ->assertJsonCount(2, 'data.failed')
+            ->assertJsonPath('data.failed.1.id', 'tidak-ada');
+        $this->assertSame('rejected', $pending->refresh()->status->value);
+        $this->assertDatabaseHas('audit_logs', ['entity_type' => 'lembur', 'action' => 'ditolak', 'entity_id' => $pending->id]);
+        $this->postJson('/api/v1/overtime-requests/reject-bulk', ['ids' => [$waiting->id]])->assertStatus(422);
+
+        $response = $this->get('/api/v1/overtime-requests/export?date_from=2026-11-01&date_to=2026-11-30&sort=employee')->assertOk();
+        $this->assertStringContainsString('Approval Lembur 2026-11-01 sd 2026-11-30.xlsx', (string) $response->headers->get('Content-Disposition'));
+    }
 }

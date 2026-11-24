@@ -46,7 +46,7 @@ class SelfServiceRequestQuery
             ->when($filters['division_id'] ?? null, fn (Builder $query, string $divisionId) => $this->whereAssignment($query, fn (QueryBuilder $assignment) => $assignment
                 ->whereIn('pa.position_id', DB::table('positions')->select('id')->where('division_id', $divisionId))))
             ->when($filters['placement_object_id'] ?? null, fn (Builder $query, string $objectId) => $this->whereAssignment($query, fn (QueryBuilder $assignment) => $assignment->where('pa.placement_object_id', $objectId)))
-            ->when($filters['employment_status'] ?? null, fn (Builder $query, string $status) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('employment_status', $status)))
+            ->when(is_string($filters['employment_status'] ?? null) ? $filters['employment_status'] : null, fn (Builder $query, string $status) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('employment_status', $status)))
             ->when($filters['work_group_id'] ?? null, fn (Builder $query, string $groupId) => $this->whereWorkGroup($query, fn (QueryBuilder $member) => $member->where('wgm.work_group_id', $groupId)))
             ->when($search, fn (Builder $query) => $query->where(fn (Builder $inner) => $inner
                 ->where('number', 'like', "%{$search}%")
@@ -55,6 +55,29 @@ class SelfServiceRequestQuery
                     ->orWhere('nik', 'like', "%{$search}%")
                     ->orWhere('registration_number', 'like', "%{$search}%"))));
 
+        return $this->applyColumnFilters($query, $filters);
+    }
+
+    /**
+     * Saringan judul kolom (banyak nilai, salah satu cocok), dinilai pada tanggal mulai pengajuan (= tanggal lembur):
+     * employment_status[] (bila array), position_title[], division_name[], sub_unit_ids[], placement_object_name[],
+     * work_group_name[], supervisor_decision[] (approved|rejected|pending), supervisor_name[]. Dipakai juga Approval Lembur.
+     *
+     * @param  Builder<SelfServiceRequest>  $query
+     * @param  array<string, mixed>  $filters
+     * @return Builder<SelfServiceRequest>
+     */
+    public function applyColumnFilters(Builder $query, array $filters): Builder
+    {
+        if (is_array($filters['employment_status'] ?? null) && $filters['employment_status'] !== []) {
+            $query->whereHas('employee', fn (Builder $employee) => $employee->whereIn('employment_status', $filters['employment_status']));
+        }
+        if (($filters['division_name'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (QueryBuilder $assignment) => $assignment
+                ->join('positions as pd', 'pd.id', '=', 'pa.position_id')
+                ->join('divisions as d', 'd.id', '=', 'pd.division_id')
+                ->whereIn('d.name', $filters['division_name']));
+        }
         if (($filters['position_title'] ?? []) !== []) {
             $this->whereAssignment($query, fn (QueryBuilder $assignment) => $assignment
                 ->join('positions as p', 'p.id', '=', 'pa.position_id')

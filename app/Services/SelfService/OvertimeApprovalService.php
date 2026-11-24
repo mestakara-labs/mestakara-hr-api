@@ -7,6 +7,7 @@ use App\Enums\AuditEntity;
 use App\Enums\SelfServiceStatus;
 use App\Enums\SelfServiceType;
 use App\Models\AttendanceDay;
+use App\Models\Employee;
 use App\Models\OvertimeEntry;
 use App\Models\Schedule;
 use App\Models\SelfServiceRequest;
@@ -15,6 +16,7 @@ use App\Services\Attendance\OvertimeCost;
 use App\Services\Attendance\OvertimeRules;
 use App\Services\Audit\AuditLogger;
 use App\Services\Employee\EmployeeIdentity;
+use App\Support\LocalTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
@@ -35,10 +37,17 @@ class OvertimeApprovalService
 
     public const RELATIONS = ['employee.wageSchemes', 'supervisorDecider.employee', 'hrDecider', 'adjuster.employee'];
 
-    public function __construct(private SelfServicePresenter $presenter, private SelfServiceService $service) {}
+    public const SORTS = ['employee', 'date', 'approved_cost', 'submitted_at'];
+
+    public function __construct(
+        private SelfServicePresenter $presenter,
+        private SelfServiceService $service,
+        private SelfServiceRequestQuery $columns,
+    ) {}
 
     /**
-     * @param  array<string, mixed>  $filters  date_from, date_to, status, search, sub_unit_id, employment_status, division_id, work_group_id, placement_object_id
+     * @param  array<string, mixed>  $filters  date_from, date_to, status[], search, sub_unit_id, division_id, work_group_id,
+     *                                         placement_object_id + saringan judul kolom (SelfServiceRequestQuery::applyColumnFilters)
      * @return Builder<SelfServiceRequest>
      */
     public function query(array $filters): Builder
@@ -56,17 +65,16 @@ class OvertimeApprovalService
         };
         $search = trim((string) ($filters['search'] ?? ''));
 
-        return SelfServiceRequest::query()
+        $query = SelfServiceRequest::query()
             ->where('type', SelfServiceType::Overtime->value)
             ->where('status', '!=', SelfServiceStatus::Cancelled->value)
             ->when($filters['date_from'] ?? null, fn (Builder $query, string $from) => $query->whereDate('start_date', '>=', $from))
             ->when($filters['date_to'] ?? null, fn (Builder $query, string $to) => $query->whereDate('start_date', '<=', $to))
-            ->when($filters['status'] ?? null, fn (Builder $query, string $status) => $query->where('status', $status))
+            ->when(($filters['status'] ?? []) !== [], fn (Builder $query) => $query->whereIn('status', (array) $filters['status']))
             ->when($filters['sub_unit_id'] ?? null, fn (Builder $query, string $id) => $assignment($query, fn (QueryBuilder $inner) => $inner->where('position_assignments.sub_unit_id', $id)))
             ->when($filters['division_id'] ?? null, fn (Builder $query, string $id) => $assignment($query, fn (QueryBuilder $inner) => $inner
                 ->whereIn('position_assignments.position_id', DB::table('positions')->select('id')->where('division_id', $id))))
             ->when($filters['placement_object_id'] ?? null, fn (Builder $query, string $id) => $assignment($query, fn (QueryBuilder $inner) => $inner->where('position_assignments.placement_object_id', $id)))
-            ->when($filters['employment_status'] ?? null, fn (Builder $query, string $status) => $query->whereHas('employee', fn (Builder $employee) => $employee->where('employment_status', $status)))
             ->when($filters['work_group_id'] ?? null, fn (Builder $query, string $groupId) => $query->whereExists(fn (QueryBuilder $member) => $member
                 ->select(DB::raw(1))
                 ->from('work_group_members')
@@ -81,6 +89,26 @@ class OvertimeApprovalService
                     ->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%'])
                     ->orWhere('nik', 'like', "%{$search}%")
                     ->orWhere('registration_number', 'like', "%{$search}%"))));
+
+        return $this->columns->applyColumnFilters($query, $filters);
+    }
+
+    /**
+     * @param  Builder<SelfServiceRequest>  $query
+     * @return Builder<SelfServiceRequest>
+     */
+    public function sorted(Builder $query, string $sort): Builder
+    {
+        $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
+        match (ltrim($sort, '-')) {
+            'employee' => $query->orderBy(Employee::query()->select('name')->whereColumn('employees.id', 'self_service_requests.employee_id'), $direction),
+            'date' => $query->orderBy('start_date', $direction)->orderBy('start_time', $direction),
+            // Belum disetujui (biaya null) selalu di bawah.
+            'approved_cost' => $query->orderByRaw('approved_cost IS NULL')->orderBy('approved_cost', $direction),
+            default => $query->orderBy('submitted_at', $direction),
+        };
+
+        return $query->orderByDesc('submitted_at')->orderBy('self_service_requests.id');
     }
 
     /** @return array<string, mixed> */
@@ -100,6 +128,7 @@ class OvertimeApprovalService
         return [
             'id' => $request->id,
             'number' => $request->number,
+            'submitted_at' => LocalTime::isoInstant($request->submitted_at),
             'employee' => EmployeeIdentity::of($request->employee, $date),
             'date' => $date,
             'requested' => ['start' => self::time($request->start_time), 'end' => self::time($request->end_time), 'duration_minutes' => $requestedMinutes],
@@ -247,6 +276,7 @@ class OvertimeApprovalService
             $byStatus[$status] = ['count' => 0, 'minutes' => 0, 'estimated_cost' => $withPay ? 0 : null];
         }
         $approvedRows = [];
+        $adjusted = ['count' => 0, 'minutes_diff' => 0, 'cost_diff' => $withPay ? 0 : null];
 
         foreach ($requests as $request) {
             $status = $request->status->value;
@@ -265,6 +295,15 @@ class OvertimeApprovalService
             $byStatus[$status]['minutes'] += $minutes;
             if ($withPay) {
                 $byStatus[$status]['estimated_cost'] += $amount;
+            }
+            if ($isApproved && $request->adjusted_at !== null) {
+                $requestedMinutes = OvertimeRules::minutes(self::time($request->start_time), self::time($request->end_time));
+                $adjusted['count']++;
+                $adjusted['minutes_diff'] += $minutes - $requestedMinutes;
+                if ($withPay) {
+                    $requestedCost = $request->requested_cost ?? $cost->cost($cost->baseSalary($request->employee, $date), $requestedMinutes) ?? 0;
+                    $adjusted['cost_diff'] += $amount - $requestedCost;
+                }
             }
             if ($isApproved) {
                 $approvedRows[] = ['identity' => EmployeeIdentity::of($request->employee, $date), 'minutes' => $minutes, 'cost' => $amount];
@@ -293,6 +332,8 @@ class OvertimeApprovalService
 
         return [
             'by_status' => $byStatus,
+            // Lembur disetujui yang jamnya disesuaikan admin: disetujui − diajukan (negatif = hemat).
+            'adjusted' => $adjusted,
             'approved_cost_by' => [
                 'sub_unit' => $group(fn (array $identity) => [$identity['sub_unit']['id'] ?? null, $identity['sub_unit']['name'] ?? null])->all(),
                 'employment_status' => $group(fn (array $identity) => [false, $identity['employment_status']])->all(),

@@ -407,7 +407,9 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     Route::middleware('can:lembur.approval')->group(function () {
         Route::get('/overtime-requests', [OvertimeRequestController::class, 'index']);
         Route::get('/overtime-requests/summary', [OvertimeRequestController::class, 'summary']);
+        Route::get('/overtime-requests/export', [OvertimeRequestController::class, 'export']);
         Route::post('/overtime-requests/approve-bulk', [OvertimeRequestController::class, 'approveBulk']);
+        Route::post('/overtime-requests/reject-bulk', [OvertimeRequestController::class, 'rejectBulk']);
         Route::get('/overtime-requests/{selfServiceRequest}', [OvertimeRequestController::class, 'show']);
         Route::post('/overtime-requests/{selfServiceRequest}/calculate', [OvertimeRequestController::class, 'calculate']);
         Route::post('/overtime-requests/{selfServiceRequest}/approve', [OvertimeRequestController::class, 'approve']);

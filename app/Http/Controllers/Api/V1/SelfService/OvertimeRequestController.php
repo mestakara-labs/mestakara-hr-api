@@ -3,33 +3,36 @@
 namespace App\Http\Controllers\Api\V1\SelfService;
 
 use App\Enums\Ability;
-use App\Enums\EmploymentStatus;
-use App\Enums\SelfServiceStatus;
 use App\Http\Controllers\Controller;
-use App\Models\Employee;
+use App\Http\Requests\SelfService\OvertimeRequestListRequest;
 use App\Models\SelfServiceRequest;
 use App\Services\Attendance\OvertimeCost;
 use App\Services\Employee\EmployeeIdentity;
 use App\Services\SelfService\OvertimeApprovalService;
 use App\Support\ApiResponse;
+use App\Support\LocalTime;
 use App\Support\Paginated;
+use App\Support\TableWorkbook;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * APPROVAL LEMBUR (desain v2 Bagian C, lembur.approval = Superadmin). Lembur dari aplikasi yang sudah disetujui atasan.
  *
- *   GET  /overtime-requests?date_from=&date_to=&status=&search=&sub_unit_id=&employment_status=&division_id=
- *        &work_group_id=&placement_object_id=&sort=&page=&per_page=
- *   GET  /overtime-requests/summary            (query sama, tanpa status)
+ *   GET  /overtime-requests                    saringan & sort: lihat OvertimeRequestListRequest (bawaan -submitted_at)
+ *   GET  /overtime-requests/summary            (query sama, tanpa status) + adjusted
+ *   GET  /overtime-requests/export             Excel 26 kolom, saringan & urutan sama dengan daftar
  *   GET  /overtime-requests/{id}               item + calculation + timeline + adjustment
  *   POST /overtime-requests/{id}/calculate     { start, end } → hitung tanpa menyimpan
  *   POST /overtime-requests/{id}/approve       { start?, end?, adjustment_reason?, note_for_employee? }
  *                                              jam berbeda dari diajukan = penyesuaian (butuh lembur.sesuaikan)
  *   POST /overtime-requests/{id}/reject        { reason_code, reason, note_for_employee? }
  *   POST /overtime-requests/approve-bulk       { ids: [] } disetujui sesuai jam diajukan
+ *   POST /overtime-requests/reject-bulk        { ids: [], reason_code, reason, note_for_employee? } → { rejected, failed }
  *
  * Angka biaya (hourly_rate, *_cost, calculation) hanya untuk pemilik upah.kelola; selain itu null.
  */
@@ -37,20 +40,25 @@ class OvertimeRequestController extends Controller
 {
     public function __construct(private OvertimeApprovalService $approvals) {}
 
+    private const EXPORT_HEADERS = [
+        'Karyawan', 'NIK', 'No. Registrasi', 'Status Karyawan', 'Jabatan', 'Bidang', 'Subunit', 'Objek Penempatan', 'Regu',
+        'Tanggal', 'Diajukan', 'Mulai Diajukan', 'Selesai Diajukan', 'Durasi Diajukan (menit)', 'Mulai Disetujui', 'Selesai Disetujui',
+        'Durasi Disetujui (menit)', 'Absen Pulang', 'Tarif Dasar/Jam', 'Biaya Diajukan', 'Biaya Disetujui', 'Selisih', 'Alasan Lembur',
+        'Atasan', 'Keputusan Atasan', 'Status',
+    ];
+
+    private const STATUS_LABELS = [
+        'pending_supervisor' => 'Menunggu Atasan', 'pending_hr' => 'Menunggu Persetujuan', 'approved' => 'Disetujui', 'rejected' => 'Ditolak',
+    ];
+
     /**
      * Daftar pengajuan lembur
      */
-    public function index(Request $request): JsonResponse
+    public function index(OvertimeRequestListRequest $request): JsonResponse
     {
-        $filters = $this->filters($request, withStatus: true);
-        $sort = (string) $request->input('sort', '-date');
-        $direction = str_starts_with($sort, '-') ? 'desc' : 'asc';
-        $query = $this->approvals->query($filters)
-            ->with([...OvertimeApprovalService::RELATIONS, ...EmployeeIdentity::relationsVia()])
-            ->when(ltrim($sort, '-') === 'employee',
-                fn ($query) => $query->orderBy(Employee::query()->select('name')->whereColumn('employees.id', 'self_service_requests.employee_id'), $direction),
-                fn ($query) => $query->orderBy('start_date', $direction)->orderBy('start_time', $direction))
-            ->orderBy('id');
+        $filters = $request->filters();
+        $query = $this->approvals->sorted($this->approvals->query($filters), $filters['sort'])
+            ->with([...OvertimeApprovalService::RELATIONS, ...EmployeeIdentity::relationsVia()]);
         $cost = OvertimeCost::make();
         $withPay = $this->withPay($request);
 
@@ -63,13 +71,40 @@ class OvertimeRequestController extends Controller
     /**
      * Ringkasan pengajuan lembur
      */
-    public function summary(Request $request): JsonResponse
+    public function summary(OvertimeRequestListRequest $request): JsonResponse
     {
-        $requests = $this->approvals->query($this->filters($request, withStatus: false))
+        $requests = $this->approvals->query($request->filters(withStatus: false))
             ->with([...OvertimeApprovalService::RELATIONS, ...EmployeeIdentity::relationsVia()])
             ->get();
 
         return ApiResponse::success($this->approvals->summary($requests, $this->withPay($request)), 'Ringkasan pengajuan lembur.');
+    }
+
+    /**
+     * Ekspor Approval Lembur (Excel)
+     *
+     * Saringan & urutan sama dengan daftar, tanpa halaman. Kolom biaya kosong tanpa upah.kelola.
+     */
+    public function export(OvertimeRequestListRequest $request): BinaryFileResponse
+    {
+        $filters = $request->filters();
+        $withPay = $this->withPay($request);
+        $cost = OvertimeCost::make();
+        $items = $this->approvals->sorted($this->approvals->query($filters), $filters['sort'])
+            ->with([...OvertimeApprovalService::RELATIONS, ...EmployeeIdentity::relationsVia()])
+            ->get();
+        $rows = $items->map(fn (SelfServiceRequest $item) => $this->exportRow($this->approvals->item($item, $withPay, $cost), $item))->all();
+        $dates = $items->map(fn (SelfServiceRequest $item) => $item->start_date->toDateString());
+        $from = Carbon::parse($filters['date_from'] ?? $dates->min() ?? LocalTime::today()->toDateString());
+        $to = Carbon::parse($filters['date_to'] ?? $dates->max() ?? LocalTime::today()->toDateString());
+
+        return TableWorkbook::download(
+            "Approval Lembur {$from->format('Y-m-d')} sd {$to->format('Y-m-d')}.xlsx",
+            'Approval Lembur',
+            "Periode {$from->format('d-m-Y')} s.d. {$to->format('d-m-Y')}",
+            self::EXPORT_HEADERS,
+            $rows,
+        );
     }
 
     /**
@@ -182,33 +217,70 @@ class OvertimeRequestController extends Controller
         return ApiResponse::success(['approved' => $approved, 'failed' => $failed, 'totals' => $totals], count($approved).' lembur disetujui.');
     }
 
-    /** @return array<string, mixed> */
-    private function filters(Request $request, bool $withStatus): array
+    /**
+     * Tolak lembur massal
+     *
+     * Aturan sama dengan tolak satuan (hanya pending_hr); yang gagal dilaporkan per id.
+     */
+    public function rejectBulk(Request $request): JsonResponse
     {
-        $request->validate([
-            'date_from' => ['nullable', 'date_format:Y-m-d'],
-            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
-            'status' => ['nullable', Rule::in([
-                SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value,
-                SelfServiceStatus::Approved->value, SelfServiceStatus::Rejected->value,
-            ])],
-            'search' => ['nullable', 'string', 'max:100'],
-            'sub_unit_id' => ['nullable', 'string'],
-            'employment_status' => ['nullable', Rule::in(EmploymentStatus::values())],
-            'division_id' => ['nullable', 'string'],
-            'work_group_id' => ['nullable', 'string'],
-            'placement_object_id' => ['nullable', 'string'],
-            'sort' => ['nullable', Rule::in(['date', '-date', 'employee', '-employee'])],
-            'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
-        ]);
+        $input = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['string'],
+            'reason_code' => ['required', Rule::in(OvertimeApprovalService::REJECT_REASONS)],
+            'reason' => ['required', 'string', 'max:1000'],
+            'note_for_employee' => ['nullable', 'string', 'max:1000'],
+        ], ['reason.required' => 'Alasan penolakan wajib diisi']);
+        $rejected = [];
+        $failed = [];
 
-        $filters = $request->only(['date_from', 'date_to', 'search', 'sub_unit_id', 'employment_status', 'division_id', 'work_group_id', 'placement_object_id']);
-        if ($withStatus) {
-            $filters['status'] = $request->input('status');
+        foreach (array_values(array_unique($input['ids'])) as $id) {
+            $item = SelfServiceRequest::query()->whereKey($id)->where('type', 'overtime')->first();
+            if ($item === null) {
+                $failed[] = ['id' => $id, 'message' => 'Pengajuan lembur tidak ditemukan'];
+
+                continue;
+            }
+            try {
+                $this->approvals->reject($item, $input['reason_code'], $input['reason'], $input['note_for_employee'] ?? null);
+                $rejected[] = ['id' => $id];
+            } catch (ValidationException $exception) {
+                $failed[] = ['id' => $id, 'message' => (string) collect($exception->errors())->flatten()->first()];
+            }
         }
 
-        return $filters;
+        return ApiResponse::success(['rejected' => $rejected, 'failed' => $failed], count($rejected).' lembur ditolak.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $row  item daftar
+     * @return list<string|int|null>
+     */
+    private function exportRow(array $row, SelfServiceRequest $item): array
+    {
+        $employee = $row['employee'];
+        $approved = $row['approved'];
+        $supervisor = $row['supervisor'];
+
+        return [
+            $employee['name'], $employee['nik'], $employee['registration_number'], $employee['employment_status'],
+            $employee['position_title'], $employee['division_name'], $employee['sub_unit']['name'] ?? null,
+            $employee['placement_object_name'], $employee['work_group_name'],
+            Carbon::parse($row['date'])->format('d-m-Y'),
+            $item->submitted_at === null ? null : LocalTime::wallClockOf($item->submitted_at)->format('d-m-Y H:i'),
+            $row['requested']['start'], $row['requested']['end'], $row['requested']['duration_minutes'],
+            $approved['start'] ?? null, $approved['end'] ?? null, $approved['duration_minutes'] ?? null,
+            $row['clock_out_at'],
+            $row['hourly_rate'], $row['requested_cost'], $row['approved_cost'], $row['cost_difference'],
+            $row['reason'],
+            $supervisor['name'] ?? null,
+            match ($supervisor['decision'] ?? null) {
+                'approved' => 'Disetujui',
+                'rejected' => 'Ditolak',
+                default => 'Menunggu',
+            },
+            self::STATUS_LABELS[$row['status']] ?? $row['status'],
+        ];
     }
 
     private function withPay(Request $request): bool

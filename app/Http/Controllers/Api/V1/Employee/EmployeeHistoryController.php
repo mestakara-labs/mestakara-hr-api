@@ -5,14 +5,18 @@ namespace App\Http\Controllers\Api\V1\Employee;
 use App\Enums\Ability;
 use App\Http\Controllers\Controller;
 use App\Models\Employee;
+use App\Services\Attendance\AttendanceRecords;
+use App\Services\Attendance\AttendanceRecordSheet;
 use App\Services\Attendance\EmployeeAttendanceHistory;
 use App\Services\Payroll\EmployeePayrollHistory;
 use App\Support\ApiResponse;
 use App\Support\LocalTime;
+use App\Support\TableWorkbook;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * RIWAYAT ABSENSI & UPAH PER KARYAWAN (desain v2 Bagian F): Detail Absensi Karyawan, Detail Upah Karyawan, tab
@@ -20,6 +24,7 @@ use Illuminate\Support\Carbon;
  *
  *   GET /employees/{id}/attendance-calendar?month=YYYY-MM                 (rekap-hadir.lihat)
  *   GET /employees/{id}/attendance-records?date_from=&date_to=            (rekap-hadir.lihat)
+ *   GET /employees/{id}/attendance-records/export?date_from=&date_to=     (rekap-hadir.lihat; Excel kolom Rekap Daftar Hadir)
  *   GET /employees/{id}/attendance-records/{date}                         (rekap-hadir.lihat)
  *   GET /employees/{id}/payroll-history?month_from=YYYY-MM&month_to=YYYY-MM   (karyawan.lihat; angka: upah.kelola)
  *   GET /employees/{id}/payroll-history/trend?year=2026
@@ -55,6 +60,31 @@ class EmployeeHistoryController extends Controller
         return ApiResponse::success(
             $history->records($employee, $request->input('date_from'), $request->input('date_to')),
             'Riwayat absensi karyawan.',
+        );
+    }
+
+    /**
+     * Ekspor Daftar Kehadiran satu karyawan (Excel)
+     *
+     * Kolom sama dengan ekspor Rekap Daftar Hadir; maks. 92 hari. Nama file di header Content-Disposition.
+     */
+    public function exportRecords(Request $request, Employee $employee, AttendanceRecords $records): BinaryFileResponse
+    {
+        $request->validate([
+            'date_from' => ['required', 'date_format:Y-m-d'],
+            'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from', $this->maxDays(92)],
+        ]);
+        $from = Carbon::parse($request->input('date_from'));
+        $to = Carbon::parse($request->input('date_to'));
+        $rows = $records->query(['date_from' => $from->toDateString(), 'date_to' => $to->toDateString(), 'employee_id' => $employee->id, 'sort' => 'date'])->get();
+        $items = array_map(AttendanceRecordSheet::row(...), $records->hydrate($rows));
+
+        return TableWorkbook::download(
+            "Daftar Kehadiran {$employee->name} {$from->format('Y-m-d')} sd {$to->format('Y-m-d')}.xlsx",
+            'Daftar Kehadiran',
+            "{$employee->name} - periode {$from->format('d-m-Y')} s.d. {$to->format('d-m-Y')}",
+            AttendanceRecordSheet::HEADERS,
+            $items,
         );
     }
 

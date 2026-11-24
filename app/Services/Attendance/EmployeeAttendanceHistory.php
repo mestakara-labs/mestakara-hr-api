@@ -9,6 +9,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\Employee;
 use App\Models\Holiday;
+use App\Models\OvertimeEntry;
 use App\Models\Schedule;
 use App\Services\Employee\EmployeeIdentity;
 use App\Services\Mobile\EmployeeContext;
@@ -91,7 +92,8 @@ class EmployeeAttendanceHistory
     }
 
     /**
-     * Daftar per tanggal (baris Rekap Daftar Hadir tanpa employee) + ringkasan.
+     * Daftar per tanggal (baris Rekap Daftar Hadir tanpa employee) + ringkasan. overtime_minutes = jumlah menit lembur
+     * tercatat (tabel lembur, termasuk pengajuan lembur yang sudah disetujui) dalam rentang.
      *
      * @return array{summary: array<string, int>, items: list<array<string, mixed>>}
      */
@@ -124,6 +126,9 @@ class EmployeeAttendanceHistory
                 $summary['outside_area']++;
             }
         }
+
+        $summary['overtime_minutes'] = (int) OvertimeEntry::query()->where('employee_id', $employee->id)
+            ->whereDateBetween('date', $from, $to)->sum('duration_minutes');
 
         return ['summary' => $summary, 'items' => $items];
     }

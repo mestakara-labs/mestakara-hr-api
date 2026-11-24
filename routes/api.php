@@ -147,6 +147,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     Route::middleware(['can:rekap-hadir.lihat', 'sub-unit'])->group(function () {
         Route::get('/employees/{employee}/attendance-calendar', [EmployeeHistoryController::class, 'calendar']);
         Route::get('/employees/{employee}/attendance-records', [EmployeeHistoryController::class, 'records']);
+        Route::get('/employees/{employee}/attendance-records/export', [EmployeeHistoryController::class, 'exportRecords']);
         Route::get('/employees/{employee}/attendance-records/{date}', [EmployeeHistoryController::class, 'day']);
     });
     Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {

@@ -144,6 +144,9 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 ### F. Riwayat per karyawan
 - `GET /employees/{id}/attendance-calendar?month=YYYY-MM` — `has_attendance_feature` = karyawan berupah harian (Casual / DW).
 - `GET /employees/{id}/attendance-records?date_from&date_to` (maks. 92 hari) — `{ summary, items }` (baris E1 tanpa `employee`).
+  `summary.overtime_minutes` = jumlah menit lembur tercatat dalam rentang.
+- `GET /employees/{id}/attendance-records/export?date_from&date_to` (maks. 92 hari) — Excel "Daftar Kehadiran", 23 kolom
+  sama dengan ekspor Rekap Daftar Hadir.
 - `GET /employees/{id}/attendance-records/{date}` — detail; 404 bila tidak ada absen. Ada juga `clock_in.time`; `mood` =
   `{ clock_in, clock_out }`. Isi curhat tidak ikut.
 - `GET /employees/{id}/payroll-history?month_from&month_to` (bawaan 12 bulan terakhir, maks. 24) — item terbaru dulu, ada

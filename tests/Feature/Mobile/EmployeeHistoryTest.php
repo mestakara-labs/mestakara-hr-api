@@ -9,6 +9,7 @@ use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\Employee;
+use App\Models\OvertimeEntry;
 use App\Models\PayrollPeriod;
 use App\Models\PayrollSnapshotRow;
 use App\Models\SubUnit;
@@ -77,9 +78,15 @@ class EmployeeHistoryTest extends TestCase
         $this->assertSame('upcoming', $days['2026-11-06']['status']);
         $this->assertSame('off', $days['2026-11-01']['status']);
 
+        OvertimeEntry::query()->create([
+            'employee_id' => $this->siti->id, 'date' => '2026-11-03', 'start_time' => '16:00', 'end_time' => '18:30',
+            'duration_minutes' => 150, 'overtime_type' => 'reguler', 'description' => 'Panen', 'source' => 'manual',
+        ]);
         $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records?date_from=2026-11-01&date_to=2026-11-05")
             ->assertOk()
-            ->assertJsonPath('data.summary', ['work_days' => 3, 'present' => 2, 'late' => 1, 'outside_area' => 1, 'permit_sick_leave' => 0, 'absent' => 1])
+            ->assertJsonPath('data.summary', [
+                'work_days' => 3, 'present' => 2, 'late' => 1, 'outside_area' => 1, 'permit_sick_leave' => 0, 'absent' => 1, 'overtime_minutes' => 150,
+            ])
             ->assertJsonMissingPath('data.items.0.employee')
             ->assertJsonPath('data.items.0.date', '2026-11-04');
 
@@ -92,6 +99,18 @@ class EmployeeHistoryTest extends TestCase
         $this->assertStringNotContainsString('Rahasia', $detail->getContent());
 
         $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records/2026-11-10")->assertNotFound();
+    }
+
+    public function test_attendance_records_export_for_one_employee(): void
+    {
+        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+
+        $response = $this->get("/api/v1/employees/{$this->siti->id}/attendance-records/export?date_from=2026-11-01&date_to=2026-11-05")->assertOk();
+        $this->assertStringContainsString('Daftar Kehadiran Siti 2026-11-01 sd 2026-11-05.xlsx', (string) $response->headers->get('Content-Disposition'));
+        $this->getJson("/api/v1/employees/{$this->siti->id}/attendance-records/export?date_from=2026-11-05&date_to=2026-11-01")->assertStatus(422);
+
+        $other = $this->employeeWithAssignment(SubUnit::factory()->create());
+        $this->getJson("/api/v1/employees/{$other->id}/attendance-records/export?date_from=2026-11-01&date_to=2026-11-05")->assertForbidden();
     }
 
     public function test_permanent_employee_has_no_attendance_feature(): void

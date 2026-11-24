@@ -10,9 +10,10 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * PDF TABEL SEDERHANA (A4 mendatar) untuk ekspor daftar web, pasangan TableWorkbook: judul, perusahaan, keterangan,
  * lalu tabel No · kolom …. Angka bulat ditulis dengan pemisah ribuan.
  *
- * Dikirim sebagai FILE sementara (sama dengan TableWorkbook & ekspor PDF Daftar Upah), bukan isi string: di server
- * pengembangan `php artisan serve` respons PDF berupa string dilaporkan sampai ke klien sebagai 204 kosong (24 Nov),
- * sedangkan respons file (xlsx) normal.
+ * Dikirim sebagai FILE sementara, sama dengan TableWorkbook & ekspor PDF Daftar Upah.
+ *
+ * Catatan: unduhan PDF yang sampai di browser sebagai 204 kosong biasanya diambil alih pengelola unduhan (mis. IDM),
+ * bukan kesalahan backend.
  */
 class TablePdf
 {

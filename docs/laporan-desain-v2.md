@@ -69,6 +69,19 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
   (tanpa yang dibatalkan, rentang = `date_from/date_to` atau `period`). Angka lama tidak lagi menghitung lembur.
 - `POST /self-service-requests/verify-bulk` → `{ approved: [{ id }], verified: [id] (lama), failed: [{ id, message }] }`.
 - Timeline langkah ke-3 = "Verifikasi Superadmin".
+- Tambahan B (24 Nov):
+  - Item daftar: `submitted_at` (ISO +07:00) dan `duration: { days, hours }`. `days` = nilai yang tercatat saat diajukan
+    (hari kerja menurut jadwal untuk jenis berunit hari kerja; jenis berunit hari kalender tetap hari kalender). Izin per jam
+    → `{ days: 0, hours: N }`.
+  - Saringan banyak nilai (`x[]=` atau `x=a,b`): `type[]`, `status[]`, `position_title[]`, `sub_unit_ids[]`,
+    `placement_object_name[]`, `work_group_name[]`, `supervisor_name[]` (nama di kolom Atasan: pengambil keputusan, atau
+    atasan langsung bila belum diputuskan), `supervisor_decision[]` (`approved|rejected|pending`). Dinilai pada tanggal mulai.
+  - `sort` = `employee|start_date|submitted_at` (`-` turun), bawaan `-submitted_at`, semua status.
+  - `summary.flow` tambah `pending_supervisor_overdue`, `rejected_by_supervisor`, `rejected_by_hr` (dalam rentang) dan
+    `avg_process_days` (1 desimal, pengajuan yang keputusan akhirnya dalam rentang; `null` bila tidak ada).
+  - `GET /self-service-requests/export` — Excel 18 kolom (Karyawan, NIK, No. Registrasi, Status Karyawan, Jabatan, Subunit,
+    Objek Penempatan, Regu, Jenis, Rincian, Tanggal Mulai, Tanggal Selesai, Durasi, Diajukan, Atasan, Keputusan Atasan,
+    Lampiran, Status). Saringan & sort sama dengan daftar. File "Approval Izin Cuti YYYY-MM-DD sd YYYY-MM-DD.xlsx".
 
 ### C. Approval Lembur (`lembur.approval`)
 - `GET /overtime-requests?date_from&date_to&status(pending_supervisor|pending_hr|approved|rejected)&search&sub_unit_id&employment_status&division_id&work_group_id&placement_object_id&sort(date|-date|employee|-employee)&page&per_page`

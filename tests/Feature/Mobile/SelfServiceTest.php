@@ -277,12 +277,47 @@ class SelfServiceTest extends TestCase
         $this->getJson('/api/v1/self-service-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.pending_supervisor', 1)
-            ->assertJsonPath('data.flow', ['submitted' => 2, 'pending_supervisor' => 1, 'pending_hr' => 1, 'approved' => 0, 'rejected' => 0]);
+            ->assertJsonPath('data.flow', [
+                'submitted' => 2, 'pending_supervisor' => 1, 'pending_supervisor_overdue' => 1, 'pending_hr' => 1, 'approved' => 0,
+                'rejected' => 0, 'rejected_by_supervisor' => 0, 'rejected_by_hr' => 0, 'avg_process_days' => null,
+            ]);
 
         $this->postJson('/api/v1/self-service-requests/verify-bulk', ['ids' => [$leave]])
             ->assertOk()
             ->assertJsonPath('data.approved', [['id' => $leave]]);
         $this->getJson("/api/v1/self-service-requests/{$leave}")->assertJsonPath('data.timeline.2.step', 'Verifikasi Superadmin');
+        $this->getJson('/api/v1/self-service-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertJsonPath('data.flow.approved', 1)
+            ->assertJsonPath('data.flow.avg_process_days', 3.4);
+    }
+
+    public function test_web_list_columns_filters_sort_and_export(): void
+    {
+        $decided = $this->submitLeave()->json('data.id');
+        $this->asMobile($this->dewiAccount)->postJson("/api/v1/mobile/approvals/{$decided}/decision", ['decision' => 'approve'])->assertOk();
+        Carbon::setTestNow(Carbon::parse('2026-11-02 10:00:00', 'Asia/Jakarta'));
+        $waiting = $this->submitLeave(['start_date' => '2026-11-18', 'end_date' => '2026-11-18'])->json('data.id');
+
+        $this->asAdmin()->getJson('/api/v1/self-service-requests?date_from=2026-11-01&date_to=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('data.items.0.id', $waiting)
+            ->assertJsonPath('data.items.0.submitted_at', '2026-11-02T10:00:00+07:00')
+            ->assertJsonPath('data.items.0.duration', ['days' => 1, 'hours' => null])
+            ->assertJsonPath('data.items.1.duration', ['days' => 3, 'hours' => null]);
+        $this->getJson('/api/v1/self-service-requests?sort=start_date')->assertJsonPath('data.items.0.id', $decided);
+
+        $this->getJson('/api/v1/self-service-requests?supervisor_decision[]=pending')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $waiting);
+        $this->getJson('/api/v1/self-service-requests?supervisor_decision=approved,rejected')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/self-service-requests?status=pending_hr,approved')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $decided);
+        $this->getJson('/api/v1/self-service-requests?type[]=leave&type[]=permit')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/self-service-requests?supervisor_name[]=Dewi%20Lestari')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/self-service-requests?supervisor_name[]=Orang%20Lain')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/self-service-requests?sub_unit_ids[]='.$this->subUnit->id)->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/self-service-requests?work_group_name[]=Regu%20Tidak%20Ada')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/self-service-requests?sort=duration')->assertStatus(422);
+
+        $response = $this->get('/api/v1/self-service-requests/export?date_from=2026-11-01&date_to=2026-11-30')->assertOk();
+        $this->assertStringContainsString('Approval Izin Cuti 2026-11-01 sd 2026-11-30.xlsx', (string) $response->headers->get('Content-Disposition'));
     }
 
     public function test_field_duty_waits_for_approval_before_counting(): void

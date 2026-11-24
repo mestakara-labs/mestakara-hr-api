@@ -129,10 +129,31 @@ class SelfServicePresenter
             'summary' => $request->summary(),
             'date_range' => ['start' => $request->start_date->toDateString(), 'end' => $request->end_date->toDateString()],
             'time_range' => $request->all_day || $request->start_time === null ? null : ['start' => self::time($request->start_time), 'end' => self::time($request->end_time)],
+            'submitted_at' => LocalTime::isoInstant($request->submitted_at),
+            'duration' => self::duration($request),
             'supervisor' => $this->supervisorOf($request),
             'attachments_count' => $request->files->count(),
             'attachment_label' => $file?->original_name,
             'status' => $request->status->value,
+        ];
+    }
+
+    /**
+     * Lama pengajuan untuk kolom Durasi: hari = nilai yang tercatat saat diajukan (hari kerja menurut jadwal untuk jenis
+     * berunit hari kerja), izin per jam = { days: 0, hours: N }.
+     *
+     * @return array{days: int|float, hours: int|float|null}
+     */
+    public static function duration(SelfServiceRequest $request): array
+    {
+        $number = fn (float $value) => floor($value) === $value ? (int) $value : $value;
+        if (! $request->all_day && $request->start_time !== null) {
+            return ['days' => 0, 'hours' => $number((float) $request->duration_hours)];
+        }
+
+        return [
+            'days' => $number((float) ($request->duration_days ?? $request->start_date->diffInDays($request->end_date) + 1)),
+            'hours' => null,
         ];
     }
 
@@ -145,7 +166,6 @@ class SelfServicePresenter
 
         return [
             ...$this->webItem($request),
-            'submitted_at' => $request->submitted_at->toIso8601String(),
             'employee_detail' => [
                 'nik' => $request->employee->nik,
                 'registration_number' => $request->employee->registration_number,

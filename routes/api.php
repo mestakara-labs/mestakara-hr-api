@@ -394,6 +394,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     Route::middleware('can:pengajuan.verifikasi')->group(function () {
         Route::get('/self-service-requests', [SelfServiceRequestController::class, 'index']);
         Route::get('/self-service-requests/summary', [SelfServiceRequestController::class, 'summary']);
+        Route::get('/self-service-requests/export', [SelfServiceRequestController::class, 'export']);
         Route::post('/self-service-requests/verify-bulk', [SelfServiceRequestController::class, 'verifyBulk']);
         Route::get('/self-service-requests/{selfServiceRequest}', [SelfServiceRequestController::class, 'show']);
         Route::get('/self-service-requests/{selfServiceRequest}/attachments/{file}', [SelfServiceRequestController::class, 'attachment']);

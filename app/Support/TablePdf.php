@@ -3,12 +3,16 @@
 namespace App\Support;
 
 use App\Services\Payroll\PdfRenderer;
-use Illuminate\Http\Response;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * PDF TABEL SEDERHANA (A4 mendatar) untuk ekspor daftar web, pasangan TableWorkbook: judul, perusahaan, keterangan,
  * lalu tabel No · kolom …. Angka bulat ditulis dengan pemisah ribuan.
+ *
+ * Dikirim sebagai FILE sementara (sama dengan TableWorkbook & ekspor PDF Daftar Upah), bukan isi string: di server
+ * pengembangan `php artisan serve` respons PDF berupa string dilaporkan sampai ke klien sebagai 204 kosong (24 Nov),
+ * sedangkan respons file (xlsx) normal.
  */
 class TablePdf
 {
@@ -17,12 +21,17 @@ class TablePdf
      * @param  iterable<list<string|int|float|null>>  $rows
      * @param  list<array{title: string, headers: list<string>, rows: iterable<list<string|int|float|null>>}>  $sections  tabel tambahan di bawahnya
      */
-    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows, array $sections = []): Response
+    public static function download(string $fileName, string $title, ?string $note, array $headers, iterable $rows, array $sections = []): BinaryFileResponse
     {
-        return response(self::make($title, $note, $headers, $rows, $sections), 200, [
-            'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="'.Str::ascii($fileName).'"; filename*=UTF-8\'\''.rawurlencode($fileName),
-        ]);
+        $path = tempnam(sys_get_temp_dir(), 'tabel-pdf-');
+        file_put_contents($path, self::make($title, $note, $headers, $rows, $sections));
+
+        return response()
+            ->file($path, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'attachment; filename="'.Str::ascii($fileName).'"; filename*=UTF-8\'\''.rawurlencode($fileName),
+            ])
+            ->deleteFileAfterSend();
     }
 
     /**

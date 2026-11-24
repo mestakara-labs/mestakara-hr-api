@@ -11,7 +11,6 @@ use App\Support\Paginated;
 use App\Support\TablePdf;
 use App\Support\TableWorkbook;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
@@ -65,7 +64,7 @@ class OvertimeRecapController extends Controller
      *
      * Bawaan PDF. Nama file di header Content-Disposition.
      */
-    public function exportEmployee(OvertimeRecapRequest $request, Employee $employee): BinaryFileResponse|Response
+    public function exportEmployee(OvertimeRecapRequest $request, Employee $employee): BinaryFileResponse
     {
         $filters = $request->filters();
         $detail = $this->recap->employee($employee, $filters);
@@ -102,7 +101,7 @@ class OvertimeRecapController extends Controller
      *
      * Mengirim file, bukan JSON. Nama file di header Content-Disposition.
      */
-    public function export(OvertimeRecapRequest $request): BinaryFileResponse|Response
+    public function export(OvertimeRecapRequest $request): BinaryFileResponse
     {
         $filters = $request->filters();
         $from = Carbon::parse($filters['date_from']);

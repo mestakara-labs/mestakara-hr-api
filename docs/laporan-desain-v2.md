@@ -233,6 +233,10 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 - Entitas audit baru: `lembur` (disetujui, disesuaikan, ditolak), `absen-manual` (dibuat, dibatalkan). Nilai entitas & aksi
   mengikuti pola kode yang sudah ada (kebab-case bahasa Indonesia), bukan `absen_manual` / `approved` seperti di draf.
 
+### L. Regu Kerja (anggota)
+- `GET /work-groups` dan `GET /work-groups/{id}`: `members[].employee` tambah `employment_status` (status kepegawaian saat ini,
+  null bila tidak ada).
+
 ## 6. Catatan terbuka
 
 - Endpoint lama `POST /self-service-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).

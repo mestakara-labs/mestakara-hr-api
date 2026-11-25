@@ -76,6 +76,8 @@ class WorkGroupResource extends JsonResource
                 'name' => $member->employee->name,
                 'nik' => $member->employee->nik,
                 'photo_url' => $member->employee->photoUrl(),
+                /** Status kepegawaian saat ini (mis. "Karyawan Casual"); null bila tidak ada. */
+                'employment_status' => $member->employee->employment_status,
             ],
             /** Slot saat anggota bergabung. */
             'start_slot' => ['id' => $member->startSlot->id, 'code' => $member->startSlot->code, 'name' => $member->startSlot->name],

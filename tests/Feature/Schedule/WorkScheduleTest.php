@@ -106,6 +106,8 @@ class WorkScheduleTest extends TestCase
             ->assertJsonPath('message', 'Regu kerja berhasil ditambahkan, dengan 2 anggota baru.')
             ->assertJsonPath('data.active_member_count', 2)
             ->json('data.id');
+        $members = collect($this->getJson("/api/v1/work-groups/{$id}")->assertOk()->json('data.members'));
+        $this->assertTrue($members->every(fn (array $member) => array_key_exists('employment_status', $member['employee']) && filled($member['employee']['employment_status'])));
 
         $day0 = $this->anchor;
         $day1 = Carbon::parse($this->anchor)->addDay()->toDateString();

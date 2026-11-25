@@ -191,17 +191,17 @@ class MobileAccountDirectory
     /**
      * Akun berstatus "active" (aktif + HP terikat) per status kepegawaian, terbanyak dulu.
      *
-     * @return list<array{label: string, count: int}>
+     * @return list<array{label: ?string, count: int}>
      */
     private function activeByStatus(\Closure $employees): array
     {
         return $employees()
             ->whereHas('user', fn (Builder $user) => $user->where('is_active', true)->whereHas('devices', fn (Builder $devices) => $devices->whereNull('unbound_at')))
-            ->whereNotNull('employment_status')
             ->groupBy('employment_status')
             ->selectRaw('employment_status, COUNT(*) as total')
             ->get()
-            ->map(fn (Employee $row) => ['label' => (string) $row->employment_status, 'count' => (int) $row->getAttribute('total')])
+            // Karyawan tanpa status kepegawaian = satu grup berlabel null ("Belum diisi" di FE).
+            ->map(fn (Employee $row) => ['label' => $row->employment_status === null || $row->employment_status === '' ? null : (string) $row->employment_status, 'count' => (int) $row->getAttribute('total')])
             ->sortBy([['count', 'desc'], ['label', 'asc']])
             ->values()
             ->all();

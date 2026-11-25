@@ -222,6 +222,8 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 
 ### I. Akun & Perangkat, Slip, audit
 - `GET /mobile-accounts/summary` — field lama + `active_by_status, inactive_accounts, casual, devices, needs_help`.
+  `active_by_status` = akun berstatus `active` (aktif DAN HP terikat) per status kepegawaian; label `null` = status kepegawaian
+  belum diisi. Jumlahnya BUKAN `active_accounts` (field lama = semua akun aktif, termasuk yang belum pernah login).
 - `GET /mobile-accounts/export` (`akun-mobile.lihat`, query sama dengan daftar) → "Akun & Perangkat - YYYY-MM-DD.xlsx".
 - Tambahan I2 (24 Nov, tab Slip di Aplikasi):
   - `GET /payslips` — `status` banyak nilai (`status[]=` atau `status=a,b`; `published|opened|downloaded|no_account`) dan

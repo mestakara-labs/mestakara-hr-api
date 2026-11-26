@@ -89,4 +89,37 @@ class RouteAbilityTest extends TestCase
         $this->assertNotSame(403, $this->getJson('/api/v1/overtime-entries')->status());    // lembur.kelola
         $this->assertNotSame(403, $this->getJson('/api/v1/schedule-periods')->status());    // jadwal.kelola
     }
+
+    /**
+     * Desain v2 Bagian M: alamat baru (nama fitur) memakai action & middleware yang sama dengan alamat lama.
+     */
+    public function test_feature_named_paths_mirror_the_old_paths(): void
+    {
+        $aliases = [
+            'employee-activations' => 'employee-additions',
+            'employee-terminations' => 'employee-deactivations',
+            'transfers' => 'employee-transfers',
+            'position-assignments' => 'employee-positions',
+            'users' => 'admin-accounts',
+            'self-service-settings' => 'request-settings',
+            'self-service-requests' => 'leave-requests',
+        ];
+        $signatures = fn (string $path) => collect(Router::getRoutes()->getRoutes())
+            ->filter(fn (Route $route) => $route->uri() === "api/v1/{$path}" || str_starts_with($route->uri(), "api/v1/{$path}/"))
+            ->map(fn (Route $route) => implode('|', $route->methods()).' '.substr($route->uri(), strlen("api/v1/{$path}"))
+                .' '.$route->getActionName().' '.implode(',', $route->gatherMiddleware()))
+            ->sort()
+            ->values()
+            ->all();
+
+        foreach ($aliases as $old => $new) {
+            $this->assertNotSame([], $signatures($old), $old);
+            $this->assertSame($signatures($old), $signatures($new), "{$new} harus sama dengan {$old}");
+        }
+
+        Sanctum::actingAs(User::factory()->create());
+        $this->getJson('/api/v1/admin-accounts')->assertOk();
+        $this->getJson('/api/v1/employee-additions')->assertOk();
+        $this->getJson('/api/v1/leave-requests')->assertOk();
+    }
 }

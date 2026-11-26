@@ -239,6 +239,30 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 - `GET /work-groups` dan `GET /work-groups/{id}`: `members[].employee` tambah `employment_status` (status kepegawaian saat ini,
   null bila tidak ada).
 
+### M. Nama URL API mengikuti nama fitur (26 Nov)
+Alamat baru ditambahkan sebagai alias. Action, middleware, nama parameter, isi permintaan, dan isi jawaban sama dengan alamat
+lama. Semua sub-path ikut (`/summary`, `/export`, `/preview`, `/{id}/cancel`, dst.). Alamat lama dihapus setelah web selesai
+pindah. Nama izin RBAC tidak berubah.
+
+| Fitur | Lama | Baru |
+|---|---|---|
+| Approval Izin/Cuti | `/self-service-requests/*` | `/leave-requests/*` |
+| Aturan Pengajuan | `/self-service-settings` | `/request-settings` (aturannya juga mencakup lembur & slip, bukan hanya cuti) |
+| Penambahan Karyawan | `/employee-activations/*` | `/employee-additions/*` |
+| Penonaktifan Karyawan | `/employee-terminations/*` | `/employee-deactivations/*` |
+| Mutasi & Penempatan | `/transfers/*` | `/employee-transfers/*` |
+| Jabatan Karyawan | `/position-assignments/*` | `/employee-positions/*` |
+| Manajemen Role | `/users/*` | `/admin-accounts/*` (berpasangan dengan `/mobile-accounts`) |
+
+Tetap:
+- `/leave-recap`: berpasangan dengan `/overtime-recap`, dan tidak bertabrakan dengan `/leave-requests/{id}`.
+- `/overtime-entries`: berisi baris lembur (tambah/ubah/hapus per baris). Unggah file lembur sudah memakai
+  `/attendance-imports?type=lembur_*`.
+- `/flagged-attendances`, `/overtime-dw/*`, `/wellbeing/*`, `/attendance-summaries`.
+
+URL berkas di jawaban masih memakai alamat lama sampai langkah penghapusan. Yang terdampak: dokumen Penambahan/Penonaktifan,
+`decree_file_url` Jabatan, dokumen Mutasi, lampiran pengajuan, dan dokumen di riwayat status karyawan. Saat alamat lama dihapus, URL itu ikut pindah ke alamat baru.
+
 ## 6. Catatan terbuka
 
 - Endpoint lama `POST /self-service-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).

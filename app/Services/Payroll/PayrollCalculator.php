@@ -32,6 +32,9 @@ use Illuminate\Database\Eloquent\Collection;
  */
 class PayrollCalculator
 {
+    /** Pengaturan Lembur dibaca sekali per instance (dashboard menghitung banyak bulan dengan instance yang sama). */
+    private ?DwPay $pay = null;
+
     public function __construct(
         private AttendanceEmployees $attendanceEmployees,
         private AttendanceSummaryService $summaryService,
@@ -50,7 +53,7 @@ class PayrollCalculator
             ->whereIn('employee_id', $employees->keys())
             ->get()
             ->keyBy('employee_id');
-        $pay = DwPay::make();
+        $pay = $this->pay ??= DwPay::make();
         $calendarDays = count($period->dates());
 
         $rows = [];

@@ -40,6 +40,16 @@ class PayrollData
         return new self($period, false, ($calculator ?? app(PayrollCalculator::class))->rows($period), SignatureBook::live());
     }
 
+    /**
+     * Baris saja, tanpa penanda tangan (dashboard & analitik).
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public static function rowsOnly(AttendancePeriod $period, bool $locked, ?PayrollCalculator $calculator = null): array
+    {
+        return $locked ? self::snapshotRows($period->period) : ($calculator ?? app(PayrollCalculator::class))->rows($period);
+    }
+
     /** @return array<string, array<string, mixed>> */
     private static function snapshotRows(string $period): array
     {

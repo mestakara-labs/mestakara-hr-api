@@ -2,6 +2,8 @@
 
 namespace App\Services\Dashboard;
 
+use App\Enums\PayrollPeriodStatus;
+use App\Models\PayrollPeriod;
 use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendancePeriod;
 use App\Services\Attendance\AttendanceSummaryService;
@@ -15,6 +17,7 @@ use App\Support\SubUnitAccess;
  * tanggal acuan bulan itu (untuk filter & dimensi selain bidang / kelompok / cost center, yang diambil dari baris).
  *
  * Satu bulan dihitung SEKALI per permintaan (memo); data karyawan dimuat sekali (PayrollCalculator yang sama).
+ * Baris bulan disimpan di DashboardCache (antarpermintaan) dan dihitung ulang hanya bila data sumbernya berubah.
  * Satu instance per permintaan (lihat AppServiceProvider::onePerRequest()).
  */
 class PayrollMonths
@@ -39,11 +42,15 @@ class PayrollMonths
 
     private PayrollCalculator $calculator;
 
+    /** @var array<string, true>|null bulan yang Daftar Upah-nya dikunci (dibaca sekali per permintaan) */
+    private ?array $lockedMonths = null;
+
     public function __construct(
         AttendanceEmployees $attendanceEmployees,
         AttendanceSummaryService $summaryService,
         private WorkforceFacts $workforce,
         private SubUnitAccess $access,
+        private DashboardCache $cache,
     ) {
         // Karyawan dimuat sekali (WorkforceFacts) dan dipakai untuk semua bulan dalam permintaan ini.
         $this->calculator = new PayrollCalculator($attendanceEmployees->useEmployees($workforce->employees()), $summaryService);
@@ -58,7 +65,11 @@ class PayrollMonths
     {
         if (! isset($this->rowsByMonth[$month])) {
             $period = new AttendancePeriod($month);
-            $rows = $this->visibleRows($period, PayrollData::load($period, $this->calculator)->rows);
+            $locked = $this->isLocked($month);
+            $rows = $this->visibleRows($period, $this->cache->remember(
+                'payroll', $month, $this->cacheScope(), $locked,
+                fn () => PayrollData::rowsOnly($period, $locked, $this->calculator),
+            ));
             $facts = $this->workforce->forEmployees($period->referenceDate(), array_keys($rows));
             $items = [];
             foreach ($rows as $employeeId => $row) {
@@ -71,6 +82,20 @@ class PayrollMonths
             $this->rowsByMonth[$month],
             fn (array $item) => $filters->matches($item['facts'], $item['row']),
         ));
+    }
+
+    /** Daftar Upah bulan itu sudah dikunci? */
+    public function isLocked(string $month): bool
+    {
+        $this->lockedMonths ??= PayrollPeriod::query()->where('status', PayrollPeriodStatus::Locked)->pluck('period')->flip()->map(fn () => true)->all();
+
+        return isset($this->lockedMonths[$month]);
+    }
+
+    /** Kunci cakupan untuk DashboardCache: baris draf sudah disaring sub unit akun login. */
+    public function cacheScope(): string
+    {
+        return $this->access->subUnitId ?? 'all';
     }
 
     /**

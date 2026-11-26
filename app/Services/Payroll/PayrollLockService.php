@@ -15,6 +15,7 @@ use App\Models\PayrollSnapshotRow;
 use App\Models\PayrollSnapshotSigner;
 use App\Services\Attendance\AttendancePeriod;
 use App\Services\Audit\AuditLogger;
+use App\Services\Dashboard\DashboardCache;
 use App\Services\SelfService\PayslipService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -83,6 +84,7 @@ class PayrollLockService
             PayrollPeriod::query()->where('period', $period->period)->update([
                 'status' => PayrollPeriodStatus::Draft, 'locked_at' => null, 'locked_by' => null,
             ]);
+            app(DashboardCache::class)->touchMonth($period->period);
             $this->log($period, PayrollLockAction::Unlock, $reason);
         });
     }

@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\User;
 use App\Observers\EmployeeAccountObserver;
 use App\Services\Dashboard\AttendanceMonths;
+use App\Services\Dashboard\DashboardCache;
 use App\Services\Dashboard\PayrollMonths;
 use App\Services\Dashboard\WorkforceFacts;
 use App\Services\Mobile\SupervisorTree;
@@ -14,9 +15,12 @@ use App\Support\ApiDocumentation;
 use App\Support\SubUnitAccess;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -30,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
         foreach ([WorkforceFacts::class, PayrollMonths::class, AttendanceMonths::class, SupervisorTree::class] as $service) {
             $this->onePerRequest($service);
         }
+
+        // Cache hitungan bulanan dashboard: satu per proses (catatan perubahan tertunda dibawa ke pembacaan berikutnya).
+        $this->app->singleton(DashboardCache::class);
 
         // Cakupan sub unit akun yang sedang login (Admin SDM / tanpa login = tidak dibatasi).
         $this->app->bind(SubUnitAccess::class, fn (Application $app) => SubUnitAccess::of($app['auth']->user()));
@@ -75,6 +82,15 @@ class AppServiceProvider extends ServiceProvider
 
         // Nama, email, NIK, No. Registrasi karyawan disalin ke akun loginnya.
         Employee::observe(EmployeeAccountObserver::class);
+
+        // Perubahan data menghapus cache hitungan bulanan dashboard yang terdampak (lihat DashboardCache).
+        Event::listen(['eloquent.saved: *', 'eloquent.deleted: *'], function (string $event, array $payload) {
+            if (($payload[0] ?? null) instanceof Model) {
+                $this->app->make(DashboardCache::class)->modelChanged($payload[0]);
+            }
+        });
+        $this->app->terminating(fn () => $this->app->make(DashboardCache::class)->endRequest());
+        Queue::after(fn () => $this->app->make(DashboardCache::class)->endRequest());
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Models\AttendanceEvent;
 use App\Models\AttendanceEventReview;
 use App\Models\AttendanceImportBatch;
 use App\Models\PayrollPeriod;
+use App\Services\Dashboard\DashboardCache;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -165,6 +166,12 @@ class AttendanceDayService
             }
             foreach (array_chunk($deleteIds, self::CHUNK) as $chunk) {
                 AttendanceDay::query()->whereKey($chunk)->delete();
+            }
+            // INSERT & DELETE massal tidak memicu event model: tandai bulannya untuk cache dashboard.
+            if ($newDays !== [] || $deleteIds !== []) {
+                foreach (array_unique(array_map(fn (array $item) => substr($item['date'], 0, 7), $items)) as $month) {
+                    app(DashboardCache::class)->touchMonth($month);
+                }
             }
 
             if ($source === AttendanceSource::Manual) {

@@ -25,7 +25,7 @@ kolom approval lembur di `self_service_requests`, dan ganti nilai peran di `user
 
 ## 2. Keputusan pemilik yang diterapkan
 
-1. **Nilai `role` berganti**: `"Admin SDM"` → **`"Superadmin"`** di `/login`, `/me`, `/users` (termasuk isian `role` saat
+1. **Nilai `role` berganti**: `"Admin SDM"` → **`"Superadmin"`** di `/login`, `/me`, `/admin-accounts` (termasuk isian `role` saat
    membuat/mengubah akun), `/audit-logs`, `last_editor` / `updated_by.role`. `"Admin Sub Unit"` tetap. Pesan error web yang
    menyebut peran ikut berganti (mis. "Superadmin aktif terakhir tidak boleh dihapus"). **Pesan & notifikasi API mobile tidak
    diubah** (masih "Hubungi Admin SDM").
@@ -62,12 +62,12 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
 ## 5. Endpoint per bagian
 
 ### B. Approval Izin/Cuti (`pengajuan.verifikasi`)
-- `GET /self-service-requests` — `type` hanya `permit|leave|field_duty` (`overtime` → 422). Query tambahan: `date_from`,
+- `GET /leave-requests` — `type` hanya `permit|leave|field_duty` (`overtime` → 422). Query tambahan: `date_from`,
   `date_to` (pengajuan yang tanggalnya beririsan), `employment_status`, `division_id`, `work_group_id`, `placement_object_id`;
   `period` tetap diterima. `meta.counts.by_type` tanpa `overtime`.
-- `GET /self-service-requests/summary` — field lama + `flow: { submitted, pending_supervisor, pending_hr, approved, rejected }`
+- `GET /leave-requests/summary` — field lama + `flow: { submitted, pending_supervisor, pending_hr, approved, rejected }`
   (tanpa yang dibatalkan, rentang = `date_from/date_to` atau `period`). Angka lama tidak lagi menghitung lembur.
-- `POST /self-service-requests/verify-bulk` → `{ approved: [{ id }], verified: [id] (lama), failed: [{ id, message }] }`.
+- `POST /leave-requests/verify-bulk` → `{ approved: [{ id }], verified: [id] (lama), failed: [{ id, message }] }`.
 - Timeline langkah ke-3 = "Verifikasi Superadmin".
 - Tambahan B (24 Nov):
   - Item daftar: `submitted_at` (ISO +07:00) dan `duration: { days, hours }`. `days` = nilai yang tercatat saat diajukan
@@ -79,7 +79,7 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
   - `sort` = `employee|start_date|submitted_at` (`-` turun), bawaan `-submitted_at`, semua status.
   - `summary.flow` tambah `pending_supervisor_overdue`, `rejected_by_supervisor`, `rejected_by_hr` (dalam rentang) dan
     `avg_process_days` (1 desimal, pengajuan yang keputusan akhirnya dalam rentang; `null` bila tidak ada).
-  - `GET /self-service-requests/export` — Excel 18 kolom (Karyawan, NIK, No. Registrasi, Status Karyawan, Jabatan, Subunit,
+  - `GET /leave-requests/export` — Excel 18 kolom (Karyawan, NIK, No. Registrasi, Status Karyawan, Jabatan, Subunit,
     Objek Penempatan, Regu, Jenis, Rincian, Tanggal Mulai, Tanggal Selesai, Durasi, Diajukan, Atasan, Keputusan Atasan,
     Lampiran, Status). Saringan & sort sama dengan daftar. File "Approval Izin Cuti YYYY-MM-DD sd YYYY-MM-DD.xlsx".
 
@@ -240,9 +240,9 @@ Error: 401 tanpa token, 403 `"Anda tidak memiliki akses ke data ini."` (ability 
   null bila tidak ada).
 
 ### M. Nama URL API mengikuti nama fitur (26 Nov)
-Alamat baru ditambahkan sebagai alias. Action, middleware, nama parameter, isi permintaan, dan isi jawaban sama dengan alamat
-lama. Semua sub-path ikut (`/summary`, `/export`, `/preview`, `/{id}/cancel`, dst.). Alamat lama dihapus setelah web selesai
-pindah. Nama izin RBAC tidak berubah.
+Selesai. Alamat lama sudah dihapus (404, tanpa pengalihan), dan web sudah memakai alamat baru. Action, middleware, nama
+parameter, isi permintaan, dan isi jawaban tidak berubah. Semua sub-path ikut pindah (`/summary`, `/export`, `/preview`,
+`/{id}/cancel`, dst.). Nama izin RBAC tidak berubah.
 
 | Fitur | Lama | Baru |
 |---|---|---|
@@ -260,12 +260,12 @@ Tetap:
   `/attendance-imports?type=lembur_*`.
 - `/flagged-attendances`, `/overtime-dw/*`, `/wellbeing/*`, `/attendance-summaries`.
 
-URL berkas di jawaban masih memakai alamat lama sampai langkah penghapusan. Yang terdampak: dokumen Penambahan/Penonaktifan,
-`decree_file_url` Jabatan, dokumen Mutasi, lampiran pengajuan, dan dokumen di riwayat status karyawan. Saat alamat lama dihapus, URL itu ikut pindah ke alamat baru.
+URL berkas di jawaban juga sudah memakai alamat baru: dokumen Penambahan/Penonaktifan, `decree_file_url` Jabatan, dokumen
+Mutasi, lampiran pengajuan, dan dokumen di riwayat status karyawan.
 
 ## 6. Catatan terbuka
 
-- Endpoint lama `POST /self-service-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).
+- Endpoint lama `POST /leave-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).
   Front end sebaiknya memakai `/overtime-requests/{id}/approve`.
 - Penyesuaian lembur yang melewati tengah malam belum didukung (jam selesai harus setelah jam mulai).
 - Absen manual bersumber `manual` mengalahkan absen aplikasi berikutnya pada hari yang sama (aturan prioritas lama).

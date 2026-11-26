@@ -92,8 +92,8 @@ class SubUnitScopeTest extends TestCase
             "/api/v1/employees/{$this->budi->id}/files?type=foto",
             "/api/v1/employees/{$this->budi->id}/bank-accounts",
             "/api/v1/employees/{$this->budi->id}/wage-schemes",
-            "/api/v1/position-assignments/{$budiAssignment->id}",
-            "/api/v1/position-assignments/{$budiAssignment->id}/supervisor-history",
+            "/api/v1/employee-positions/{$budiAssignment->id}",
+            "/api/v1/employee-positions/{$budiAssignment->id}/supervisor-history",
         ] as $url) {
             $this->getJson($url)
                 ->assertForbidden()
@@ -105,7 +105,7 @@ class SubUnitScopeTest extends TestCase
     {
         $this->actingAsAdminOf($this->gunungMas);
 
-        $employeeIds = collect($this->getJson('/api/v1/position-assignments')->assertOk()->json('data'))->pluck('employee.id')->unique()->sort()->values()->all();
+        $employeeIds = collect($this->getJson('/api/v1/employee-positions')->assertOk()->json('data'))->pluck('employee.id')->unique()->sort()->values()->all();
         $this->assertEqualsCanonicalizing([$this->ani->id, $this->citra->id], $employeeIds);
 
         $exported = array_column(app(EmployeeExportService::class)->rows(null), 'C');

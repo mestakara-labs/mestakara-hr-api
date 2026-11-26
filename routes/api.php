@@ -162,29 +162,24 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         ->middlewareFor('update', 'can:karyawan.ubah-data-diri')
         ->middlewareFor(['store', 'destroy'], 'can:karyawan.ubah-data-penting');
 
-    // Desain v2 Bagian M: alamat baru mengikuti nama fitur. Alamat lama tetap jalan sampai web selesai pindah,
-    // lalu dihapus. Nama parameter rute tidak berubah supaya controller & FormRequest tetap sama.
+    // Desain v2 Bagian M: alamat mengikuti nama fitur. Nama parameter rute tetap nama lama supaya controller & FormRequest sama.
 
-    // --- Penambahan Karyawan (lama: employee-activations) ------------------------------
+    // --- Penambahan Karyawan ------------------------------
     Route::middleware('can:penambahan.kelola')->group(function () {
-        foreach (['employee-additions', 'employee-activations'] as $path) {
-            Route::apiResource($path, EmployeeActivationController::class)->parameters([$path => 'employee_activation']);
-            Route::post("/{$path}/{employee_activation}/documents", [EmployeeActivationController::class, 'saveDocument']);
-            Route::post("/{$path}/{employee_activation}/cancel", [EmployeeActivationController::class, 'cancel']);
-            Route::get("/{$path}/{employee_activation}/files", [EmployeeActivationController::class, 'file']);
-        }
+        Route::apiResource('employee-additions', EmployeeActivationController::class)->parameters(['employee-additions' => 'employee_activation']);
+        Route::post('/employee-additions/{employee_activation}/documents', [EmployeeActivationController::class, 'saveDocument']);
+        Route::post('/employee-additions/{employee_activation}/cancel', [EmployeeActivationController::class, 'cancel']);
+        Route::get('/employee-additions/{employee_activation}/files', [EmployeeActivationController::class, 'file']);
     });
 
-    // --- Penonaktifan Karyawan (lama: employee-terminations) ---------------------------
+    // --- Penonaktifan Karyawan ---------------------------
     // /preview didaftarkan SEBELUM apiResource supaya "preview" tidak dianggap id usulan.
     Route::middleware('can:penonaktifan.kelola')->group(function () {
-        foreach (['employee-deactivations', 'employee-terminations'] as $path) {
-            Route::post("/{$path}/preview", [EmployeeTerminationController::class, 'preview']);
-            Route::apiResource($path, EmployeeTerminationController::class)->parameters([$path => 'employee_termination']);
-            Route::post("/{$path}/{employee_termination}/documents", [EmployeeTerminationController::class, 'saveDocument']);
-            Route::post("/{$path}/{employee_termination}/cancel", [EmployeeTerminationController::class, 'cancel']);
-            Route::get("/{$path}/{employee_termination}/files", [EmployeeTerminationController::class, 'file']);
-        }
+        Route::post('/employee-deactivations/preview', [EmployeeTerminationController::class, 'preview']);
+        Route::apiResource('employee-deactivations', EmployeeTerminationController::class)->parameters(['employee-deactivations' => 'employee_termination']);
+        Route::post('/employee-deactivations/{employee_termination}/documents', [EmployeeTerminationController::class, 'saveDocument']);
+        Route::post('/employee-deactivations/{employee_termination}/cancel', [EmployeeTerminationController::class, 'cancel']);
+        Route::get('/employee-deactivations/{employee_termination}/files', [EmployeeTerminationController::class, 'file']);
     });
 
     // --- Shift & Jadwal ------------------------------------------------------------
@@ -210,30 +205,26 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/schedules/{schedule}/changes', [ScheduleController::class, 'changes']);
     });
 
-    // --- Jabatan Karyawan (penugasan; hanya dibaca + ubah atasan; lama: position-assignments) -------------
+    // --- Jabatan Karyawan (penugasan; hanya dibaca + ubah atasan) -------------
     // Membaca penugasan cukup karyawan.lihat; mengubah atasan butuh jabatan-karyawan.kelola.
-    foreach (['employee-positions', 'position-assignments'] as $path) {
-        Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () use ($path) {
-            Route::get("/{$path}", [PositionAssignmentController::class, 'index']);
-            Route::get("/{$path}/{positionAssignment}", [PositionAssignmentController::class, 'show']);
-            Route::get("/{$path}/{positionAssignment}/decree-file", [PositionAssignmentController::class, 'decreeFile']);
-            Route::get("/{$path}/{positionAssignment}/supervisor-history", [SupervisorController::class, 'history']);
-        });
-        Route::post("/{$path}/supervisors", [SupervisorController::class, 'update'])->middleware('can:jabatan-karyawan.kelola');
-    }
+    Route::middleware(['can:karyawan.lihat', 'sub-unit'])->group(function () {
+        Route::get('/employee-positions', [PositionAssignmentController::class, 'index']);
+        Route::get('/employee-positions/{positionAssignment}', [PositionAssignmentController::class, 'show']);
+        Route::get('/employee-positions/{positionAssignment}/decree-file', [PositionAssignmentController::class, 'decreeFile']);
+        Route::get('/employee-positions/{positionAssignment}/supervisor-history', [SupervisorController::class, 'history']);
+    });
+    Route::post('/employee-positions/supervisors', [SupervisorController::class, 'update'])->middleware('can:jabatan-karyawan.kelola');
 
-    // --- Mutasi & Penempatan (lama: transfers) ------------------------------------------
+    // --- Mutasi & Penempatan ------------------------------------------
     // /preview didaftarkan SEBELUM apiResource supaya "preview" tidak dianggap id usulan.
     Route::middleware('can:mutasi.kelola')->group(function () {
-        foreach (['employee-transfers', 'transfers'] as $path) {
-            Route::post("/{$path}/preview", [TransferController::class, 'preview']);
-            Route::apiResource($path, TransferController::class)->parameters([$path => 'transfer']);
-            Route::post("/{$path}/{transfer}/activate", [TransferStatusController::class, 'activate']);
-            Route::post("/{$path}/{transfer}/cancel", [TransferStatusController::class, 'cancel']);
-            Route::post("/{$path}/{transfer}/basis-document", [TransferDocumentController::class, 'saveBasisDocument']);
-            Route::post("/{$path}/{transfer}/items/{item}/excerpt", [TransferDocumentController::class, 'uploadExcerpt'])->scopeBindings();
-            Route::get("/{$path}/{transfer}/documents", [TransferDocumentController::class, 'show']);
-        }
+        Route::post('/employee-transfers/preview', [TransferController::class, 'preview']);
+        Route::apiResource('employee-transfers', TransferController::class)->parameters(['employee-transfers' => 'transfer']);
+        Route::post('/employee-transfers/{transfer}/activate', [TransferStatusController::class, 'activate']);
+        Route::post('/employee-transfers/{transfer}/cancel', [TransferStatusController::class, 'cancel']);
+        Route::post('/employee-transfers/{transfer}/basis-document', [TransferDocumentController::class, 'saveBasisDocument']);
+        Route::post('/employee-transfers/{transfer}/items/{item}/excerpt', [TransferDocumentController::class, 'uploadExcerpt'])->scopeBindings();
+        Route::get('/employee-transfers/{transfer}/documents', [TransferDocumentController::class, 'show']);
     });
 
     // --- Data Dasar Upah (Casual & Daily Worker) -----------------------------------
@@ -312,13 +303,11 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/payroll/unlock', [PayrollController::class, 'unlock']);
     });
 
-    // --- Akun login web (menu Manajemen Role; lama: users) ----------------------------------
+    // --- Akun login web (menu Manajemen Role) ----------------------------------
     Route::middleware('can:akun.kelola')->group(function () {
-        foreach (['admin-accounts', 'users'] as $path) {
-            Route::apiResource($path, UserController::class)->parameters([$path => 'user']);
-            Route::post("/{$path}/{user}/activate", [UserController::class, 'activate']);
-            Route::post("/{$path}/{user}/deactivate", [UserController::class, 'deactivate']);
-        }
+        Route::apiResource('admin-accounts', UserController::class)->parameters(['admin-accounts' => 'user']);
+        Route::post('/admin-accounts/{user}/activate', [UserController::class, 'activate']);
+        Route::post('/admin-accounts/{user}/deactivate', [UserController::class, 'deactivate']);
     });
 
     // --- Log audit -----------------------------------------------------------------------
@@ -393,11 +382,9 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     // --- Layanan mandiri: Jenis Izin & Cuti, Aturan Pengajuan, Rekap Izin & Cuti, Slip Upah di Aplikasi ----
     Route::middleware('can:layanan-mandiri.atur')->group(function () {
         Route::apiResource('leave-types', LeaveTypeController::class)->except('show');
-        // Aturan Pengajuan (lama: self-service-settings).
-        foreach (['request-settings', 'self-service-settings'] as $path) {
-            Route::get("/{$path}", [SelfServiceSettingController::class, 'show']);
-            Route::put("/{$path}", [SelfServiceSettingController::class, 'update']);
-        }
+        // Aturan Pengajuan.
+        Route::get('/request-settings', [SelfServiceSettingController::class, 'show']);
+        Route::put('/request-settings', [SelfServiceSettingController::class, 'update']);
         Route::get('/leave-recap', LeaveRecapController::class);
         Route::get('/payslips', [PayslipController::class, 'index']);
         Route::get('/payslips/summary', [PayslipController::class, 'summary']);
@@ -407,19 +394,17 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::post('/payslips/{period}/notify', [PayslipController::class, 'notify']);
     });
 
-    // --- Approval Izin/Cuti (izin, cuti, dinas luar yang sudah disetujui atasan; lama: self-service-requests) -------
+    // --- Approval Izin/Cuti (izin, cuti, dinas luar yang sudah disetujui atasan) -------
     // /summary & /verify-bulk didaftarkan SEBELUM /{id}.
     Route::middleware('can:pengajuan.verifikasi')->group(function () {
-        foreach (['leave-requests', 'self-service-requests'] as $path) {
-            Route::get("/{$path}", [SelfServiceRequestController::class, 'index']);
-            Route::get("/{$path}/summary", [SelfServiceRequestController::class, 'summary']);
-            Route::get("/{$path}/export", [SelfServiceRequestController::class, 'export']);
-            Route::post("/{$path}/verify-bulk", [SelfServiceRequestController::class, 'verifyBulk']);
-            Route::get("/{$path}/{selfServiceRequest}", [SelfServiceRequestController::class, 'show']);
-            Route::get("/{$path}/{selfServiceRequest}/attachments/{file}", [SelfServiceRequestController::class, 'attachment']);
-            Route::post("/{$path}/{selfServiceRequest}/verify", [SelfServiceRequestController::class, 'verify']);
-            Route::post("/{$path}/{selfServiceRequest}/reject", [SelfServiceRequestController::class, 'reject']);
-        }
+        Route::get('/leave-requests', [SelfServiceRequestController::class, 'index']);
+        Route::get('/leave-requests/summary', [SelfServiceRequestController::class, 'summary']);
+        Route::get('/leave-requests/export', [SelfServiceRequestController::class, 'export']);
+        Route::post('/leave-requests/verify-bulk', [SelfServiceRequestController::class, 'verifyBulk']);
+        Route::get('/leave-requests/{selfServiceRequest}', [SelfServiceRequestController::class, 'show']);
+        Route::get('/leave-requests/{selfServiceRequest}/attachments/{file}', [SelfServiceRequestController::class, 'attachment']);
+        Route::post('/leave-requests/{selfServiceRequest}/verify', [SelfServiceRequestController::class, 'verify']);
+        Route::post('/leave-requests/{selfServiceRequest}/reject', [SelfServiceRequestController::class, 'reject']);
     });
 
     // --- Approval Lembur (desain v2: lembur dari aplikasi, dipisah dari Approval Izin/Cuti) -------------

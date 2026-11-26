@@ -72,7 +72,7 @@ class AssignmentResource extends JsonResource
             'decree_date' => $this->decree_date?->toDateString(),
             'decree_file' => FileStorage::info($this->decreeFile),
             'decree_file_url' => $this->decree_file_id
-                ? config('hr.file_url_prefix')."/position-assignments/{$this->id}/decree-file"
+                ? config('hr.file_url_prefix')."/employee-positions/{$this->id}/decree-file"
                 : null,
             'notes' => $this->notes,
         ];

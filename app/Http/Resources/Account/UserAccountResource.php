@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Akun login di menu Akun (/users). Controller wajib memuat relasi employee & subUnit.
+ * Akun login di menu Akun (/admin-accounts). Controller wajib memuat relasi employee & subUnit.
  *
  *   { id, employee: {id, name, registration_number} | null, nik, name, email, role,
  *     sub_unit: {id, name, afdeling_code} | null, is_active, deactivated_at, last_login_at, created_at }

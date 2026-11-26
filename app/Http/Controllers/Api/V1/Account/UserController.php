@@ -14,13 +14,13 @@ use Illuminate\Http\Request;
 /**
  * Menu Akun: akun login dashboard (hanya ability akun.kelola = Admin SDM).
  *
- *   GET    /users                    daftar (urut nama)
- *   POST   /users                    tambah
- *   GET    /users/{id}               detail
- *   PUT    /users/{id}               ubah (password diisi = reset kata sandi)
- *   DELETE /users/{id}               hapus
- *   POST   /users/{id}/activate      aktifkan
- *   POST   /users/{id}/deactivate    nonaktifkan (token dicabut)
+ *   GET    /admin-accounts                    daftar (urut nama)
+ *   POST   /admin-accounts                    tambah
+ *   GET    /admin-accounts/{id}               detail
+ *   PUT    /admin-accounts/{id}               ubah (password diisi = reset kata sandi)
+ *   DELETE /admin-accounts/{id}               hapus
+ *   POST   /admin-accounts/{id}/activate      aktifkan
+ *   POST   /admin-accounts/{id}/deactivate    nonaktifkan (token dicabut)
  */
 class UserController extends Controller
 {

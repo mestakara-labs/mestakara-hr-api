@@ -12,7 +12,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian Jabatan Karyawan (/position-assignments) dan dampaknya ke master & karyawan.
+ * Pengujian Jabatan Karyawan (/employee-positions) dan dampaknya ke master & karyawan.
  */
 class PositionAssignmentTest extends TestCase
 {
@@ -30,7 +30,7 @@ class PositionAssignmentTest extends TestCase
         $active = PositionAssignment::factory()->create();
         $upcoming = PositionAssignment::factory()->upcoming()->create();
 
-        $this->getJson('/api/v1/position-assignments')
+        $this->getJson('/api/v1/employee-positions')
             ->assertOk()
             ->assertJsonPath('data.0.id', $upcoming->id)
             ->assertJsonPath('data.0.period', 'Akan Datang')
@@ -45,7 +45,7 @@ class PositionAssignmentTest extends TestCase
         $assignment = PositionAssignment::factory()->create();
         PositionAssignment::factory()->create();
 
-        $this->getJson("/api/v1/position-assignments?employee_id={$assignment->employee_id}")
+        $this->getJson("/api/v1/employee-positions?employee_id={$assignment->employee_id}")
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.employee.id', $assignment->employee_id);
     }
@@ -69,7 +69,7 @@ class PositionAssignmentTest extends TestCase
         $main = PositionAssignment::factory()->atBrmLevel(3)->for($employee)->create();
         $finished = PositionAssignment::factory()->atBrmLevel(1)->for($employee)->finished()->create();
 
-        $rows = collect($this->getJson("/api/v1/position-assignments?employee_id={$employee->id}")->assertOk()->json('data'))->keyBy('id');
+        $rows = collect($this->getJson("/api/v1/employee-positions?employee_id={$employee->id}")->assertOk()->json('data'))->keyBy('id');
 
         $this->assertTrue($rows[$main->id]['is_primary']);
         $this->assertFalse($rows[$concurrent->id]['is_primary']);
@@ -141,7 +141,7 @@ class PositionAssignmentTest extends TestCase
     {
         $assignment = PositionAssignment::factory()->create();
 
-        $this->getJson("/api/v1/position-assignments/{$assignment->id}/decree-file")
+        $this->getJson("/api/v1/employee-positions/{$assignment->id}/decree-file")
             ->assertNotFound()
             ->assertJsonPath('message', 'File tidak ditemukan.');
     }

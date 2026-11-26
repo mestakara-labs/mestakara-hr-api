@@ -132,7 +132,7 @@ class SelfServiceTest extends TestCase
         $this->asMobile($this->sitiAccount)->postJson("/api/v1/mobile/leave-requests/{$id}/cancel")
             ->assertStatus(422)->assertJsonPath('code', 'not_cancellable');
 
-        $this->asAdmin()->getJson('/api/v1/self-service-requests?status=pending_hr')
+        $this->asAdmin()->getJson('/api/v1/leave-requests?status=pending_hr')
             ->assertOk()
             ->assertJsonPath('data.meta.total', 1)
             ->assertJsonPath('data.meta.counts.by_type.leave', 1)
@@ -140,7 +140,7 @@ class SelfServiceTest extends TestCase
             ->assertJsonPath('data.items.0.supervisor.decision', 'approved')
             ->assertJsonPath('data.items.0.supervisor.name', 'Dewi Lestari');
 
-        $this->getJson("/api/v1/self-service-requests/{$id}")
+        $this->getJson("/api/v1/leave-requests/{$id}")
             ->assertOk()
             ->assertJsonPath('data.timeline.1.state', 'done')
             ->assertJsonPath('data.timeline.2.state', 'now')
@@ -148,7 +148,7 @@ class SelfServiceTest extends TestCase
             ->assertJsonPath('data.checks.0.message', 'Diajukan H-9 (batas minimal H-3).')
             ->assertJsonPath('data.leave_accumulation.this_request_days', 3);
 
-        $this->postJson("/api/v1/self-service-requests/{$id}/verify", ['note' => 'Lengkap'])
+        $this->postJson("/api/v1/leave-requests/{$id}/verify", ['note' => 'Lengkap'])
             ->assertOk()
             ->assertJsonPath('data.status', 'approved');
 
@@ -219,11 +219,11 @@ class SelfServiceTest extends TestCase
             ->json('data.id');
 
         $this->asMobile($this->dewiAccount)->postJson("/api/v1/mobile/approvals/{$id}/decision", ['decision' => 'approve'])->assertOk();
-        $this->asAdmin()->getJson("/api/v1/self-service-requests/{$id}")
+        $this->asAdmin()->getJson("/api/v1/leave-requests/{$id}")
             ->assertOk()
             ->assertJsonPath('data.overtime_recap.count', 0)
             ->assertJsonPath('data.overtime_recap.estimated_pay', null);
-        $this->postJson("/api/v1/self-service-requests/{$id}/verify")->assertOk();
+        $this->postJson("/api/v1/leave-requests/{$id}/verify")->assertOk();
 
         $entry = OvertimeEntry::query()->where('employee_id', $this->siti->id)->firstOrFail();
         $this->assertSame(OvertimeSource::Mobile, $entry->source);
@@ -243,13 +243,13 @@ class SelfServiceTest extends TestCase
         $pendingSupervisor = $this->submitLeave(['start_date' => '2026-11-18', 'end_date' => '2026-11-18'])->json('data.id');
         PayrollPeriod::query()->create(['period' => '2026-11', 'status' => PayrollPeriodStatus::Locked]);
 
-        $this->asAdmin()->postJson('/api/v1/self-service-requests/verify-bulk', ['ids' => [$id, $pendingSupervisor]])
+        $this->asAdmin()->postJson('/api/v1/leave-requests/verify-bulk', ['ids' => [$id, $pendingSupervisor]])
             ->assertOk()
             ->assertJsonPath('data.verified', [])
             ->assertJsonPath('data.failed.0.message', 'Periode upah 2026-11 sudah dikunci')
             ->assertJsonPath('data.failed.1.id', $pendingSupervisor);
 
-        $this->postJson("/api/v1/self-service-requests/{$id}/reject", ['reason_code' => 'team_short', 'reason' => 'Tim kurang orang'])
+        $this->postJson("/api/v1/leave-requests/{$id}/reject", ['reason_code' => 'team_short', 'reason' => 'Tim kurang orang'])
             ->assertOk()
             ->assertJsonPath('data.status', 'rejected')
             ->assertJsonPath('data.timeline.2.state', 'rejected');
@@ -264,17 +264,17 @@ class SelfServiceTest extends TestCase
         $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '16:00', 'end_time' => '18:00', 'description' => 'Angkut'])
             ->assertCreated();
 
-        $this->asAdmin()->getJson('/api/v1/self-service-requests?date_from=2026-11-01&date_to=2026-11-30')
+        $this->asAdmin()->getJson('/api/v1/leave-requests?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.meta.total', 2)
             ->assertJsonMissingPath('data.meta.counts.by_type.overtime')
             ->assertJsonPath('data.meta.counts.by_type.leave', 2)
             ->assertJsonPath('data.items.0.employee.sub_unit.name', 'Kebun Kertamanah')
             ->assertJsonPath('data.items.0.employee.nik', $this->siti->nik);
-        $this->getJson('/api/v1/self-service-requests?date_from=2026-11-12&date_to=2026-11-12')->assertJsonPath('data.meta.total', 1);
-        $this->getJson('/api/v1/self-service-requests?type=overtime')->assertStatus(422);
+        $this->getJson('/api/v1/leave-requests?date_from=2026-11-12&date_to=2026-11-12')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/leave-requests?type=overtime')->assertStatus(422);
 
-        $this->getJson('/api/v1/self-service-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
+        $this->getJson('/api/v1/leave-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.pending_supervisor', 1)
             ->assertJsonPath('data.flow', [
@@ -282,11 +282,11 @@ class SelfServiceTest extends TestCase
                 'rejected' => 0, 'rejected_by_supervisor' => 0, 'rejected_by_hr' => 0, 'avg_process_days' => null,
             ]);
 
-        $this->postJson('/api/v1/self-service-requests/verify-bulk', ['ids' => [$leave]])
+        $this->postJson('/api/v1/leave-requests/verify-bulk', ['ids' => [$leave]])
             ->assertOk()
             ->assertJsonPath('data.approved', [['id' => $leave]]);
-        $this->getJson("/api/v1/self-service-requests/{$leave}")->assertJsonPath('data.timeline.2.step', 'Verifikasi Superadmin');
-        $this->getJson('/api/v1/self-service-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
+        $this->getJson("/api/v1/leave-requests/{$leave}")->assertJsonPath('data.timeline.2.step', 'Verifikasi Superadmin');
+        $this->getJson('/api/v1/leave-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertJsonPath('data.flow.approved', 1)
             ->assertJsonPath('data.flow.avg_process_days', 3.4);
     }
@@ -298,25 +298,25 @@ class SelfServiceTest extends TestCase
         Carbon::setTestNow(Carbon::parse('2026-11-02 10:00:00', 'Asia/Jakarta'));
         $waiting = $this->submitLeave(['start_date' => '2026-11-18', 'end_date' => '2026-11-18'])->json('data.id');
 
-        $this->asAdmin()->getJson('/api/v1/self-service-requests?date_from=2026-11-01&date_to=2026-11-30')
+        $this->asAdmin()->getJson('/api/v1/leave-requests?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.items.0.id', $waiting)
             ->assertJsonPath('data.items.0.submitted_at', '2026-11-02T10:00:00+07:00')
             ->assertJsonPath('data.items.0.duration', ['days' => 1, 'hours' => null])
             ->assertJsonPath('data.items.1.duration', ['days' => 3, 'hours' => null]);
-        $this->getJson('/api/v1/self-service-requests?sort=start_date')->assertJsonPath('data.items.0.id', $decided);
+        $this->getJson('/api/v1/leave-requests?sort=start_date')->assertJsonPath('data.items.0.id', $decided);
 
-        $this->getJson('/api/v1/self-service-requests?supervisor_decision[]=pending')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $waiting);
-        $this->getJson('/api/v1/self-service-requests?supervisor_decision=approved,rejected')->assertJsonPath('data.meta.total', 1);
-        $this->getJson('/api/v1/self-service-requests?status=pending_hr,approved')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $decided);
-        $this->getJson('/api/v1/self-service-requests?type[]=leave&type[]=permit')->assertJsonPath('data.meta.total', 2);
-        $this->getJson('/api/v1/self-service-requests?supervisor_name[]=Dewi%20Lestari')->assertJsonPath('data.meta.total', 2);
-        $this->getJson('/api/v1/self-service-requests?supervisor_name[]=Orang%20Lain')->assertJsonPath('data.meta.total', 0);
-        $this->getJson('/api/v1/self-service-requests?sub_unit_ids[]='.$this->subUnit->id)->assertJsonPath('data.meta.total', 2);
-        $this->getJson('/api/v1/self-service-requests?work_group_name[]=Regu%20Tidak%20Ada')->assertJsonPath('data.meta.total', 0);
-        $this->getJson('/api/v1/self-service-requests?sort=duration')->assertStatus(422);
+        $this->getJson('/api/v1/leave-requests?supervisor_decision[]=pending')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $waiting);
+        $this->getJson('/api/v1/leave-requests?supervisor_decision=approved,rejected')->assertJsonPath('data.meta.total', 1);
+        $this->getJson('/api/v1/leave-requests?status=pending_hr,approved')->assertJsonPath('data.meta.total', 1)->assertJsonPath('data.items.0.id', $decided);
+        $this->getJson('/api/v1/leave-requests?type[]=leave&type[]=permit')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/leave-requests?supervisor_name[]=Dewi%20Lestari')->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/leave-requests?supervisor_name[]=Orang%20Lain')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/leave-requests?sub_unit_ids[]='.$this->subUnit->id)->assertJsonPath('data.meta.total', 2);
+        $this->getJson('/api/v1/leave-requests?work_group_name[]=Regu%20Tidak%20Ada')->assertJsonPath('data.meta.total', 0);
+        $this->getJson('/api/v1/leave-requests?sort=duration')->assertStatus(422);
 
-        $response = $this->get('/api/v1/self-service-requests/export?date_from=2026-11-01&date_to=2026-11-30')->assertOk();
+        $response = $this->get('/api/v1/leave-requests/export?date_from=2026-11-01&date_to=2026-11-30')->assertOk();
         $this->assertStringContainsString('Approval Izin Cuti 2026-11-01 sd 2026-11-30.xlsx', (string) $response->headers->get('Content-Disposition'));
     }
 
@@ -336,11 +336,11 @@ class SelfServiceTest extends TestCase
         $this->assertSame(0, AttendanceDay::query()->count());
 
         $this->asMobile($this->dewiAccount)->postJson("/api/v1/mobile/approvals/{$request->id}/decision", ['decision' => 'approve'])->assertOk();
-        $this->asAdmin()->getJson("/api/v1/self-service-requests/{$request->id}")
+        $this->asAdmin()->getJson("/api/v1/leave-requests/{$request->id}")
             ->assertOk()
             ->assertJsonPath('data.summary', 'Dinas Luar · Dinas Pertanian Cianjur')
             ->assertJsonPath('data.field_duty_location.accuracy_m', 15);
-        $this->postJson("/api/v1/self-service-requests/{$request->id}/verify")->assertOk();
+        $this->postJson("/api/v1/leave-requests/{$request->id}/verify")->assertOk();
 
         $this->assertSame('reviewed', AttendanceEventReview::query()->value('status')->value);
         $this->assertSame('K', AttendanceDay::query()->value('status_code')->value);
@@ -367,7 +367,7 @@ class SelfServiceTest extends TestCase
         $id = $this->submitLeave()->json('data.id');
         $this->asAdmin()->deleteJson('/api/v1/leave-types/'.$this->type('Cuti Tahunan')->id)->assertStatus(422);
 
-        $this->putJson('/api/v1/self-service-settings', [
+        $this->putJson('/api/v1/request-settings', [
             'eligible_employment_statuses' => ['Karyawan Casual', 'Karyawan Daily Worker'], 'leave_min_notice_days' => 5,
             'attachment_max_mb' => 2, 'employee_cancel_rule' => 'while_pending', 'overtime_record_max_days_after' => 2,
             'overtime_min_start_after_shift_minutes' => null, 'supervisor_reminder_days' => 2, 'payslip_auto_publish' => true,
@@ -385,7 +385,7 @@ class SelfServiceTest extends TestCase
         Auth::forgetGuards();
         Sanctum::actingAs(User::factory()->subUnitAdmin($this->subUnit)->create());
         $this->getJson('/api/v1/leave-types')->assertForbidden();
-        $this->getJson('/api/v1/self-service-requests')->assertForbidden();
+        $this->getJson('/api/v1/leave-requests')->assertForbidden();
         $this->assertNotNull($id);
     }
 

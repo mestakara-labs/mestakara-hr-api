@@ -28,17 +28,17 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * VERIFIKASI PENGAJUAN (Bagian F4, pengajuan.verifikasi = Admin SDM).
  *
- *   GET  /self-service-requests          saringan & sort: lihat SelfServiceRequestListRequest; meta.counts.by_type & by_status
- *   GET  /self-service-requests/summary  saringan sama (tanpa jenis/status) + flow (kartu Alur Approval)
- *   GET  /self-service-requests/export   Excel 18 kolom, saringan & sort sama dengan daftar (tanpa halaman)
- *   GET  /self-service-requests/{id}
- *   GET  /self-service-requests/{id}/attachments/{file}
- *   POST /self-service-requests/{id}/verify          { note? }                       hanya pending_hr
- *   POST /self-service-requests/verify-bulk          { ids: [] } → { approved: [{id}], verified: [id], failed: [{id, message}] }
+ *   GET  /leave-requests          saringan & sort: lihat SelfServiceRequestListRequest; meta.counts.by_type & by_status
+ *   GET  /leave-requests/summary  saringan sama (tanpa jenis/status) + flow (kartu Alur Approval)
+ *   GET  /leave-requests/export   Excel 18 kolom, saringan & sort sama dengan daftar (tanpa halaman)
+ *   GET  /leave-requests/{id}
+ *   GET  /leave-requests/{id}/attachments/{file}
+ *   POST /leave-requests/{id}/verify          { note? }                       hanya pending_hr
+ *   POST /leave-requests/verify-bulk          { ids: [] } → { approved: [{id}], verified: [id], failed: [{id, message}] }
  *
  * Desain v2: lembur (type=overtime) TIDAK tampil di daftar & ringkasan ini; lembur punya Approval Lembur sendiri
  * (/overtime-requests). Rentang tanggal = pengajuan yang tanggalnya beririsan dengan rentang itu.
- *   POST /self-service-requests/{id}/reject          { reason_code, reason, note_for_employee? }
+ *   POST /leave-requests/{id}/reject          { reason_code, reason, note_for_employee? }
  */
 class SelfServiceRequestController extends Controller
 {

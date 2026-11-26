@@ -48,12 +48,12 @@ class RouteAbilityTest extends TestCase
             'master.kelola' => ['postJson', '/api/v1/divisions'],
             'karyawan.ubah-data-penting' => ['postJson', '/api/v1/employees'],
             'periode.kunci' => ['postJson', '/api/v1/payroll/lock'],
-            'jabatan-karyawan.kelola' => ['postJson', '/api/v1/position-assignments/supervisors'],
-            'mutasi.kelola' => ['getJson', '/api/v1/transfers'],
-            'penambahan.kelola' => ['getJson', '/api/v1/employee-activations'],
-            'penonaktifan.kelola' => ['getJson', '/api/v1/employee-terminations'],
+            'jabatan-karyawan.kelola' => ['postJson', '/api/v1/employee-positions/supervisors'],
+            'mutasi.kelola' => ['getJson', '/api/v1/employee-transfers'],
+            'penambahan.kelola' => ['getJson', '/api/v1/employee-additions'],
+            'penonaktifan.kelola' => ['getJson', '/api/v1/employee-deactivations'],
             'upah.kelola' => ['getJson', '/api/v1/cost-centers'],
-            'akun.kelola' => ['getJson', '/api/v1/users'],
+            'akun.kelola' => ['getJson', '/api/v1/admin-accounts'],
         ];
     }
 
@@ -91,35 +91,17 @@ class RouteAbilityTest extends TestCase
     }
 
     /**
-     * Desain v2 Bagian M: alamat baru (nama fitur) memakai action & middleware yang sama dengan alamat lama.
+     * Desain v2 Bagian M: alamat lama sudah dihapus (tanpa pengalihan); alamat nama fitur dipakai.
      */
-    public function test_feature_named_paths_mirror_the_old_paths(): void
+    public function test_old_paths_are_gone_after_feature_rename(): void
     {
-        $aliases = [
-            'employee-activations' => 'employee-additions',
-            'employee-terminations' => 'employee-deactivations',
-            'transfers' => 'employee-transfers',
-            'position-assignments' => 'employee-positions',
-            'users' => 'admin-accounts',
-            'self-service-settings' => 'request-settings',
-            'self-service-requests' => 'leave-requests',
-        ];
-        $signatures = fn (string $path) => collect(Router::getRoutes()->getRoutes())
-            ->filter(fn (Route $route) => $route->uri() === "api/v1/{$path}" || str_starts_with($route->uri(), "api/v1/{$path}/"))
-            ->map(fn (Route $route) => implode('|', $route->methods()).' '.substr($route->uri(), strlen("api/v1/{$path}"))
-                .' '.$route->getActionName().' '.implode(',', $route->gatherMiddleware()))
-            ->sort()
-            ->values()
-            ->all();
-
-        foreach ($aliases as $old => $new) {
-            $this->assertNotSame([], $signatures($old), $old);
-            $this->assertSame($signatures($old), $signatures($new), "{$new} harus sama dengan {$old}");
-        }
-
         Sanctum::actingAs(User::factory()->create());
-        $this->getJson('/api/v1/admin-accounts')->assertOk();
-        $this->getJson('/api/v1/employee-additions')->assertOk();
-        $this->getJson('/api/v1/leave-requests')->assertOk();
+
+        foreach (['employee-activations', 'employee-terminations', 'transfers', 'position-assignments', 'users', 'self-service-settings', 'self-service-requests'] as $old) {
+            $this->getJson("/api/v1/{$old}")->assertNotFound();
+        }
+        foreach (['employee-additions', 'employee-deactivations', 'employee-transfers', 'employee-positions', 'admin-accounts', 'request-settings', 'leave-requests'] as $new) {
+            $this->getJson("/api/v1/{$new}")->assertOk();
+        }
     }
 }

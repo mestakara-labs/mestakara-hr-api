@@ -229,7 +229,7 @@ class WorkScheduleTest extends TestCase
         PositionAssignment::factory()->for($this->budi)->atBrmLevel(5)->create();
         $tomorrow = Carbon::tomorrow()->toDateString();
 
-        $id = $this->post('/api/v1/employee-terminations', [
+        $id = $this->post('/api/v1/employee-deactivations', [
             'document_scope' => 'Kolektif', 'document_type' => 'Memo', 'document_number' => 'M-1', 'document_date' => '2026-10-01',
             'document_file' => UploadedFile::fake()->create('memo.pdf', 10, 'application/pdf'),
             'notes' => '', 'action' => 'submit',
@@ -243,7 +243,7 @@ class WorkScheduleTest extends TestCase
         $member = WorkGroupMember::where('employee_id', $this->budi->id)->first();
         $this->assertSame(Carbon::today()->toDateString(), $member->end_date->toDateString());
 
-        $this->postJson("/api/v1/employee-terminations/{$id}/cancel", ['reason' => 'Batal'])->assertOk();
+        $this->postJson("/api/v1/employee-deactivations/{$id}/cancel", ['reason' => 'Batal'])->assertOk();
         $this->assertNull($member->fresh()->end_date);
     }
 

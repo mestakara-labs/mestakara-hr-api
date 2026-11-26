@@ -261,7 +261,7 @@ class MobileAccountTest extends TestCase
         $employee = $this->employeeWithAssignment($this->kertamanah, EmploymentStatus::Permanent->value);
         $mobile = $this->mobileAccount($employee);
 
-        $this->postJson('/api/v1/users', [
+        $this->postJson('/api/v1/admin-accounts', [
             'employee_id' => $employee->id,
             'name' => $employee->name,
             'email' => 'admin.baru@kebun.test',
@@ -277,7 +277,7 @@ class MobileAccountTest extends TestCase
         $this->actingAsAdminSdm();
         $this->mobileAccount($this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Hanya Mobile']));
 
-        $names = collect($this->getJson('/api/v1/users')->assertOk()->json('data'))->pluck('name');
+        $names = collect($this->getJson('/api/v1/admin-accounts')->assertOk()->json('data'))->pluck('name');
         $this->assertNotContains('Hanya Mobile', $names);
     }
 

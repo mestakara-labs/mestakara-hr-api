@@ -18,7 +18,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian Mutasi & Penempatan (/transfers).
+ * Pengujian Mutasi & Penempatan (/employee-transfers).
  *
  * Struktur contoh di setiap pengujian:
  *
@@ -111,7 +111,7 @@ class TransferTest extends TestCase
     /** Usulan Rotasi Asisten yang langsung Berlaku (jalur Unggah). Hasilnya id usulan. */
     private function effectiveTransfer(): string
     {
-        return $this->send('/api/v1/transfers', $this->form(['document_mode' => 'Unggah', 'signed_file' => $this->signedFile()]))
+        return $this->send('/api/v1/employee-transfers', $this->form(['document_mode' => 'Unggah', 'signed_file' => $this->signedFile()]))
             ->assertCreated()
             ->json('data.id');
     }
@@ -123,7 +123,7 @@ class TransferTest extends TestCase
 
     public function test_draft_needs_only_type_and_employee(): void
     {
-        $this->send('/api/v1/transfers', $this->form(['action' => 'draft', 'decree_number' => '', 'signer_source' => ''], ['position_id' => '']))
+        $this->send('/api/v1/employee-transfers', $this->form(['action' => 'draft', 'decree_number' => '', 'signer_source' => ''], ['position_id' => '']))
             ->assertCreated()
             ->assertJsonPath('data.status', 'Draf')
             ->assertJsonPath('message', 'Draf usulan mutasi berhasil disimpan.');
@@ -131,7 +131,7 @@ class TransferTest extends TestCase
 
     public function test_template_path_waits_for_document_then_activates(): void
     {
-        $id = $this->send('/api/v1/transfers', $this->form())
+        $id = $this->send('/api/v1/employee-transfers', $this->form())
             ->assertCreated()
             ->assertJsonPath('data.status', 'Menunggu Dokumen')
             // Perkiraan: staf dialihkan ke Manager karena jabatan Asisten Umum kosong.
@@ -139,10 +139,10 @@ class TransferTest extends TestCase
             ->assertJsonPath('data.supervisor_changes.0.to.0.name', $this->manager->employee->name)
             ->json('data.id');
 
-        $this->get("/api/v1/transfers/{$id}/documents?type=sk&format=pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
-        $this->get("/api/v1/transfers/{$id}/documents?type=sk&format=doc")->assertOk()->assertHeader('Content-Type', 'application/msword');
+        $this->get("/api/v1/employee-transfers/{$id}/documents?type=sk&format=pdf")->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->get("/api/v1/employee-transfers/{$id}/documents?type=sk&format=doc")->assertOk()->assertHeader('Content-Type', 'application/msword');
 
-        $this->send("/api/v1/transfers/{$id}/activate", ['signed_file' => $this->signedFile()])
+        $this->send("/api/v1/employee-transfers/{$id}/activate", ['signed_file' => $this->signedFile()])
             ->assertOk()
             ->assertJsonPath('data.status', 'Berlaku')
             ->assertJsonPath('data.signed_file.name', 'sk.pdf');
@@ -152,15 +152,15 @@ class TransferTest extends TestCase
         $this->assertSame(Carbon::yesterday()->toDateString(), $this->assistant->fresh()->end_date->toDateString());
         $this->assertSame([$this->manager->id], $this->supervisorIdsOf($this->staff));
 
-        $this->getJson("/api/v1/position-assignments/{$this->staff->id}/supervisor-history")
+        $this->getJson("/api/v1/employee-positions/{$this->staff->id}/supervisor-history")
             ->assertJsonPath('data.0.source', 'Mutasi 2A44/P/2026.10.15-001');
-        $this->getJson("/api/v1/position-assignments/{$newAssignment->id}")
+        $this->getJson("/api/v1/employee-positions/{$newAssignment->id}")
             ->assertJsonPath('data.transfer.decree_number', '2A44/P/2026.10.15-001');
     }
 
     public function test_upload_path_is_effective_immediately(): void
     {
-        $this->send('/api/v1/transfers', $this->form(['document_mode' => 'Unggah', 'signed_file' => $this->signedFile()]))
+        $this->send('/api/v1/employee-transfers', $this->form(['document_mode' => 'Unggah', 'signed_file' => $this->signedFile()]))
             ->assertCreated()
             ->assertJsonPath('data.status', 'Berlaku')
             ->assertJsonPath('message', 'Usulan mutasi berhasil disimpan dan sudah berlaku.');
@@ -168,14 +168,14 @@ class TransferTest extends TestCase
 
     public function test_upload_path_requires_signed_file(): void
     {
-        $this->send('/api/v1/transfers', $this->form(['document_mode' => 'Unggah']))
+        $this->send('/api/v1/employee-transfers', $this->form(['document_mode' => 'Unggah']))
             ->assertUnprocessable()
             ->assertJsonPath('errors.signed_file.0', 'Unggah scan SK yang sudah ditandatangani');
     }
 
     public function test_submit_validates_items_with_item_keys(): void
     {
-        $errors = $this->send('/api/v1/transfers', $this->form([], ['from_assignment_id' => '', 'supervisor_assignment_ids' => []]))
+        $errors = $this->send('/api/v1/employee-transfers', $this->form([], ['from_assignment_id' => '', 'supervisor_assignment_ids' => []]))
             ->assertUnprocessable()
             ->json('errors');
 
@@ -188,7 +188,7 @@ class TransferTest extends TestCase
         $object = PlacementObject::factory()->hasAttached($this->subUnit)->create(['name' => 'ATV']);
 
         // Staf (Definitif BRM-4) merangkap Plt Asisten lain: jabatan rangkap boleh punya objek.
-        $id = $this->send('/api/v1/transfers', $this->form(['type' => 'Penugasan Sementara', 'document_mode' => 'Unggah', 'signed_file' => $this->signedFile()], [
+        $id = $this->send('/api/v1/employee-transfers', $this->form(['type' => 'Penugasan Sementara', 'document_mode' => 'Unggah', 'signed_file' => $this->signedFile()], [
             'employee_id' => $this->staff->employee_id, 'from_assignment_id' => '', 'assignment_status' => 'Plt',
             'placement_object_id' => $object->id,
         ]))
@@ -203,7 +203,7 @@ class TransferTest extends TestCase
 
     public function test_empty_object_means_no_object_and_object_must_exist_in_sub_unit(): void
     {
-        $id = $this->send('/api/v1/transfers', $this->form(['action' => 'draft']))
+        $id = $this->send('/api/v1/employee-transfers', $this->form(['action' => 'draft']))
             ->assertCreated()
             ->assertJsonPath('data.items.0.to.placement_object_id', '')
             ->assertJsonPath('data.items.0.to.placement_object_name', null)
@@ -211,7 +211,7 @@ class TransferTest extends TestCase
         $this->assertNull(Transfer::findOrFail($id)->items()->sole()->placement_object_id);
 
         $elsewhere = PlacementObject::factory()->hasAttached(SubUnit::factory())->create(['name' => 'Tea Walk']);
-        $errors = $this->send('/api/v1/transfers', $this->form([], ['employee_id' => $this->staff->employee_id, 'from_assignment_id' => $this->staff->id, 'placement_object_id' => $elsewhere->id]))
+        $errors = $this->send('/api/v1/employee-transfers', $this->form([], ['employee_id' => $this->staff->employee_id, 'from_assignment_id' => $this->staff->id, 'placement_object_id' => $elsewhere->id]))
             ->assertUnprocessable()
             ->json('errors');
 
@@ -220,19 +220,19 @@ class TransferTest extends TestCase
 
     public function test_initial_placement_only_for_employee_without_position(): void
     {
-        $errors = $this->send('/api/v1/transfers', $this->form(['type' => 'Penempatan Awal'], ['from_assignment_id' => '']))->json('errors');
+        $errors = $this->send('/api/v1/employee-transfers', $this->form(['type' => 'Penempatan Awal'], ['from_assignment_id' => '']))->json('errors');
         $this->assertSame('Karyawan ini sudah punya jabatan aktif. Pakai jenis mutasi lain.', $errors['items.baru-1.employee_id'][0]);
 
-        $this->send('/api/v1/transfers', $this->form(['type' => 'Penempatan Awal'], [
+        $this->send('/api/v1/employee-transfers', $this->form(['type' => 'Penempatan Awal'], [
             'employee_id' => $this->newcomer->id, 'from_assignment_id' => '',
         ]))->assertCreated();
     }
 
     public function test_employee_in_open_transfer_cannot_be_used_again(): void
     {
-        $this->send('/api/v1/transfers', $this->form())->assertCreated();
+        $this->send('/api/v1/employee-transfers', $this->form())->assertCreated();
 
-        $errors = $this->send('/api/v1/transfers', $this->form(['decree_number' => '2A44/P/2026.10.15-002']))->json('errors');
+        $errors = $this->send('/api/v1/employee-transfers', $this->form(['decree_number' => '2A44/P/2026.10.15-002']))->json('errors');
         $this->assertSame(
             'Karyawan ini sedang ada di usulan Rotasi No. 2A44/P/2026.10.15-001 (Menunggu Dokumen)',
             $errors['items.baru-1.employee_id'][0],
@@ -241,9 +241,9 @@ class TransferTest extends TestCase
 
     public function test_decree_number_must_be_unique_and_signer_required(): void
     {
-        $this->send('/api/v1/transfers', $this->form())->assertCreated();
+        $this->send('/api/v1/employee-transfers', $this->form())->assertCreated();
 
-        $this->send('/api/v1/transfers', $this->form(['signer_source' => ''], [
+        $this->send('/api/v1/employee-transfers', $this->form(['signer_source' => ''], [
             'employee_id' => $this->staff->employee_id, 'from_assignment_id' => $this->staff->id,
         ]))
             ->assertJsonPath('errors.decree_number.0', 'Nomor SK "2A44/P/2026.10.15-001" sudah dipakai usulan lain')
@@ -255,10 +255,10 @@ class TransferTest extends TestCase
         $id = $this->effectiveTransfer();
         $newAssignmentId = Transfer::find($id)->items()->first()->new_assignment_id;
 
-        $this->postJson("/api/v1/transfers/{$id}/cancel", ['reason' => ''])
+        $this->postJson("/api/v1/employee-transfers/{$id}/cancel", ['reason' => ''])
             ->assertJsonPath('errors.reason.0', 'Alasan Pembatalan wajib diisi');
 
-        $this->postJson("/api/v1/transfers/{$id}/cancel", ['reason' => 'Salah orang'])
+        $this->postJson("/api/v1/employee-transfers/{$id}/cancel", ['reason' => 'Salah orang'])
             ->assertOk()
             ->assertJsonPath('data.status', 'Dibatalkan')
             ->assertJsonPath('data.cancel_reason', 'Salah orang')
@@ -276,11 +276,11 @@ class TransferTest extends TestCase
         $newAssignmentId = Transfer::find($id)->items()->first()->new_assignment_id;
 
         // Usulan kedua (Draf) memutasi lagi penugasan baru tadi.
-        $this->send('/api/v1/transfers', $this->form(['action' => 'draft', 'decree_number' => ''], [
+        $this->send('/api/v1/employee-transfers', $this->form(['action' => 'draft', 'decree_number' => ''], [
             'from_assignment_id' => $newAssignmentId, 'position_id' => $this->assistantPosition->id,
         ]))->assertCreated();
 
-        $this->postJson("/api/v1/transfers/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
+        $this->postJson("/api/v1/employee-transfers/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
     }
 
     public function test_restore_subordinates_to_new_holder_of_vacant_position(): void
@@ -292,12 +292,12 @@ class TransferTest extends TestCase
         $newcomerItem = [
             'employee_id' => $this->newcomer->id, 'from_assignment_id' => '', 'position_id' => $this->assistantPosition->id,
         ];
-        $this->postJson('/api/v1/transfers/preview', ['items' => [['id' => 'baru-1', ...$newcomerItem, 'restore_subordinates' => true]]])
+        $this->postJson('/api/v1/employee-transfers/preview', ['items' => [['id' => 'baru-1', ...$newcomerItem, 'restore_subordinates' => true]]])
             ->assertOk()
             ->assertJsonPath("data.restorable_counts.{$this->assistantPosition->id}", 1)
             ->assertJsonPath('data.supervisor_changes.0.to.0.is_new', true);
 
-        $id = $this->send('/api/v1/transfers', $this->form([
+        $id = $this->send('/api/v1/employee-transfers', $this->form([
             'type' => 'Penempatan Awal', 'decree_number' => '2A44/P/2026.10.15-002',
             'document_mode' => 'Unggah', 'signed_file' => $this->signedFile(),
         ], [...$newcomerItem, 'restore_subordinates' => true]))->assertCreated()->json('data.id');
@@ -308,11 +308,11 @@ class TransferTest extends TestCase
 
     public function test_only_draft_can_be_deleted(): void
     {
-        $draftId = $this->send('/api/v1/transfers', $this->form(['action' => 'draft']))->json('data.id');
-        $this->deleteJson("/api/v1/transfers/{$draftId}")->assertOk();
+        $draftId = $this->send('/api/v1/employee-transfers', $this->form(['action' => 'draft']))->json('data.id');
+        $this->deleteJson("/api/v1/employee-transfers/{$draftId}")->assertOk();
 
-        $waitingId = $this->send('/api/v1/transfers', $this->form())->json('data.id');
-        $this->deleteJson("/api/v1/transfers/{$waitingId}")->assertConflict();
+        $waitingId = $this->send('/api/v1/employee-transfers', $this->form())->json('data.id');
+        $this->deleteJson("/api/v1/employee-transfers/{$waitingId}")->assertConflict();
     }
 
     public function test_excerpt_replaces_decree_file_of_new_assignment(): void
@@ -320,25 +320,25 @@ class TransferTest extends TestCase
         $id = $this->effectiveTransfer();
         $item = Transfer::find($id)->items()->first();
 
-        $this->send("/api/v1/transfers/{$id}/items/{$item->id}/excerpt", [
+        $this->send("/api/v1/employee-transfers/{$id}/items/{$item->id}/excerpt", [
             'excerpt_file' => UploadedFile::fake()->create('petikan.pdf', 50, 'application/pdf'),
         ])->assertOk()->assertJsonPath('data.items.0.excerpt_file.name', 'petikan.pdf');
 
         $this->assertSame($item->fresh()->excerpt_file_id, $item->newAssignment->fresh()->decree_file_id);
-        $this->get("/api/v1/transfers/{$id}/documents?type=scan-petikan&item={$item->id}")->assertOk();
+        $this->get("/api/v1/employee-transfers/{$id}/documents?type=scan-petikan&item={$item->id}")->assertOk();
     }
 
     public function test_basis_document_requires_complete_fields_when_partly_filled(): void
     {
-        $id = $this->send('/api/v1/transfers', $this->form())->json('data.id');
+        $id = $this->send('/api/v1/employee-transfers', $this->form())->json('data.id');
 
-        $this->send("/api/v1/transfers/{$id}/basis-document", ['basis_document_type' => 'SK'])
+        $this->send("/api/v1/employee-transfers/{$id}/basis-document", ['basis_document_type' => 'SK'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.basis_document_number.0', 'Nomor Dokumen wajib diisi')
             ->assertJsonPath('errors.basis_document_file.0', 'Unggah file dokumen')
             ->assertJsonPath('errors.basis_signer_source.0', 'Pilih asal Penandatangan');
 
-        $this->send("/api/v1/transfers/{$id}/basis-document", [
+        $this->send("/api/v1/employee-transfers/{$id}/basis-document", [
             'basis_document_type' => 'Memo', 'basis_document_number' => 'M-007', 'basis_document_date' => '2026-10-01',
             'basis_document_file' => UploadedFile::fake()->create('memo.pdf', 20, 'application/pdf'),
         ])->assertOk()->assertJsonPath('data.basis_document_file.name', 'memo.pdf');

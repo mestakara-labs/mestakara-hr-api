@@ -9,7 +9,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Query Approval Izin/Cuti (GET /self-service-requests, /summary, /export):
+ * Query Approval Izin/Cuti (GET /leave-requests, /summary, /export):
  *
  *   filter halaman  period=YYYY-MM | date_from, date_to (pengajuan yang tanggalnya beririsan), sub_unit_id
  *   query umum      search, employment_status, division_id, work_group_id, placement_object_id, sort, page, per_page

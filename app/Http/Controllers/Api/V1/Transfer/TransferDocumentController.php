@@ -19,9 +19,9 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Dokumen usulan mutasi.
  *
- *   POST /transfers/{id}/basis-document               simpan dokumen dasar (Draf / Menunggu Dokumen)
- *   POST /transfers/{id}/items/{itemId}/excerpt       unggah scan petikan SK satu karyawan
- *   GET  /transfers/{id}/documents?type=...           buka / unduh dokumen
+ *   POST /employee-transfers/{id}/basis-document               simpan dokumen dasar (Draf / Menunggu Dokumen)
+ *   POST /employee-transfers/{id}/items/{itemId}/excerpt       unggah scan petikan SK satu karyawan
+ *   GET  /employee-transfers/{id}/documents?type=...           buka / unduh dokumen
  */
 class TransferDocumentController extends Controller
 {

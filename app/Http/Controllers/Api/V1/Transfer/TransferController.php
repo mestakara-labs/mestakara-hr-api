@@ -15,12 +15,12 @@ use Illuminate\Http\Request;
 /**
  * Usulan Mutasi & Penempatan.
  *
- *   GET    /transfers            daftar usulan (terbaru di atas)
- *   POST   /transfers            buat usulan (multipart, lihat TransferRequest)
- *   POST   /transfers/preview    perkiraan perubahan atasan untuk isian yang belum disimpan
- *   GET    /transfers/{id}       detail usulan
- *   PUT    /transfers/{id}       ubah usulan Draf / Menunggu Dokumen (multipart)
- *   DELETE /transfers/{id}       hapus usulan Draf
+ *   GET    /employee-transfers            daftar usulan (terbaru di atas)
+ *   POST   /employee-transfers            buat usulan (multipart, lihat TransferRequest)
+ *   POST   /employee-transfers/preview    perkiraan perubahan atasan untuk isian yang belum disimpan
+ *   GET    /employee-transfers/{id}       detail usulan
+ *   PUT    /employee-transfers/{id}       ubah usulan Draf / Menunggu Dokumen (multipart)
+ *   DELETE /employee-transfers/{id}       hapus usulan Draf
  */
 class TransferController extends Controller
 {

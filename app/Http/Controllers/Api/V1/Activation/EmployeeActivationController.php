@@ -16,14 +16,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Usulan Penambahan Karyawan.
  *
- *   GET    /employee-activations                   daftar usulan (terbaru di atas)
- *   POST   /employee-activations                   buat usulan (multipart, lihat ProposalRequest)
- *   GET    /employee-activations/{id}              detail usulan
- *   PUT    /employee-activations/{id}              ubah usulan Draf (multipart)
- *   DELETE /employee-activations/{id}              hapus usulan Draf
- *   POST   /employee-activations/{id}/documents    unggah / ganti dokumen usulan Berlaku
- *   POST   /employee-activations/{id}/cancel       batalkan usulan Berlaku (alasan wajib)
- *   GET    /employee-activations/{id}/files        buka file dokumen (?item= untuk per orang)
+ *   GET    /employee-additions                   daftar usulan (terbaru di atas)
+ *   POST   /employee-additions                   buat usulan (multipart, lihat ProposalRequest)
+ *   GET    /employee-additions/{id}              detail usulan
+ *   PUT    /employee-additions/{id}              ubah usulan Draf (multipart)
+ *   DELETE /employee-additions/{id}              hapus usulan Draf
+ *   POST   /employee-additions/{id}/documents    unggah / ganti dokumen usulan Berlaku
+ *   POST   /employee-additions/{id}/cancel       batalkan usulan Berlaku (alasan wajib)
+ *   GET    /employee-additions/{id}/files        buka file dokumen (?item= untuk per orang)
  */
 class EmployeeActivationController extends Controller
 {

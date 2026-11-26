@@ -41,7 +41,7 @@ class EmployeeStatusHistoryController extends Controller
                 'source_id' => $item->activation_id,
                 'source_url' => "/dashboard/penambahan/{$item->activation_id}",
                 'description' => $item->origin_unit ? "Unit asal: {$item->origin_unit}" : $item->notes,
-                'document' => $this->document($item->activation, $item, 'employee-activations'),
+                'document' => $this->document($item->activation, $item, 'employee-additions'),
             ]);
 
         $removed = EmployeeTerminationItem::query()
@@ -57,7 +57,7 @@ class EmployeeStatusHistoryController extends Controller
                 'source_id' => $item->termination_id,
                 'source_url' => "/dashboard/penonaktifan/{$item->termination_id}",
                 'description' => $item->destination_unit ? "Unit tujuan: {$item->destination_unit}" : ($item->reason ?? $item->notes),
-                'document' => $this->document($item->termination, $item, 'employee-terminations'),
+                'document' => $this->document($item->termination, $item, 'employee-deactivations'),
             ]);
 
         $events = $added->concat($removed)->sortByDesc('effective_date')->values();

@@ -17,9 +17,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Jabatan Karyawan (penugasan jabatan) — HANYA DIBACA di sini.
  * Penugasan dibuat & diakhiri lewat Mutasi & Penempatan, Penambahan, dan Penonaktifan.
  *
- *   GET /position-assignments                    daftar (?employee_id= untuk satu karyawan)
- *   GET /position-assignments/{id}               detail
- *   GET /position-assignments/{id}/decree-file   file dokumen dasar (PDF/gambar)
+ *   GET /employee-positions                    daftar (?employee_id= untuk satu karyawan)
+ *   GET /employee-positions/{id}               detail
+ *   GET /employee-positions/{id}/decree-file   file dokumen dasar (PDF/gambar)
  */
 class PositionAssignmentController extends Controller
 {

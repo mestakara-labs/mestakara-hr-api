@@ -13,8 +13,8 @@ use Illuminate\Validation\Rule;
 /**
  * ATURAN PENGAJUAN (Bagian F2, layanan-mandiri.atur). Diperiksa server di endpoint mobile dan dikirim ke HP sebagai keterangan.
  *
- *   GET /self-service-settings
- *   PUT /self-service-settings   { eligible_employment_statuses, leave_min_notice_days, attachment_max_mb,
+ *   GET /request-settings
+ *   PUT /request-settings   { eligible_employment_statuses, leave_min_notice_days, attachment_max_mb,
  *                                  employee_cancel_rule, overtime_record_max_days_after,
  *                                  overtime_min_start_after_shift_minutes (null = ikut Pengaturan Lembur),
  *                                  supervisor_reminder_days, payslip_auto_publish, payslip_offline_allowed }

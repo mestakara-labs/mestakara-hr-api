@@ -15,7 +15,7 @@ use Illuminate\Validation\Validator;
  * Isian form akun login (tambah & ubah): { employee_id, name, email, role, sub_unit_id, password }.
  *
  * NIK akun TIDAK diisi di form: disalin dari data karyawan (lihat accountData()).
- * Aktif/nonaktif lewat endpoint terpisah (/users/{id}/activate, /users/{id}/deactivate).
+ * Aktif/nonaktif lewat endpoint terpisah (/admin-accounts/{id}/activate, /admin-accounts/{id}/deactivate).
  */
 class UserRequest extends FormRequest
 {

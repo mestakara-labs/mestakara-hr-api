@@ -17,8 +17,8 @@ use Illuminate\Validation\ValidationException;
 /**
  * Ubah Atasan (tanpa SK) dan Riwayat Atasan.
  *
- *   POST /position-assignments/supervisors                 ubah atasan beberapa penugasan sekaligus
- *   GET  /position-assignments/{id}/supervisor-history     riwayat atasan satu penugasan
+ *   POST /employee-positions/supervisors                 ubah atasan beberapa penugasan sekaligus
+ *   GET  /employee-positions/{id}/supervisor-history     riwayat atasan satu penugasan
  */
 class SupervisorController extends Controller
 {

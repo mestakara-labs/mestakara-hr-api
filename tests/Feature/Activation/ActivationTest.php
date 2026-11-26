@@ -19,7 +19,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian Penambahan Karyawan (/employee-activations) dan status kepegawaian.
+ * Pengujian Penambahan Karyawan (/employee-additions) dan status kepegawaian.
  */
 class ActivationTest extends TestCase
 {
@@ -87,7 +87,7 @@ class ActivationTest extends TestCase
 
     public function test_new_employee_form_can_join_a_draft_activation(): void
     {
-        $activationId = $this->send('/api/v1/employee-activations', $this->form(['action' => 'draft', 'items' => '[]']))
+        $activationId = $this->send('/api/v1/employee-additions', $this->form(['action' => 'draft', 'items' => '[]']))
             ->assertCreated()
             ->assertJsonPath('data.status', 'Draf')
             ->json('data.id');
@@ -97,7 +97,7 @@ class ActivationTest extends TestCase
             'educations' => '[]', 'family_members' => '[]', 'activation_id' => $activationId,
         ])->assertCreated();
 
-        $this->getJson("/api/v1/employee-activations/{$activationId}")
+        $this->getJson("/api/v1/employee-additions/{$activationId}")
             ->assertJsonPath('data.items.0.employee.name', 'Rina')
             ->assertJsonPath('data.items.0.type', 'Penerimaan Baru')
             ->assertJsonPath('data.items.0.employee.active_status', 'Belum Aktif');
@@ -105,7 +105,7 @@ class ActivationTest extends TestCase
 
     public function test_submit_makes_employee_active_and_creates_assignment(): void
     {
-        $this->send('/api/v1/employee-activations', $this->form([], $this->placement()))
+        $this->send('/api/v1/employee-additions', $this->form([], $this->placement()))
             ->assertCreated()
             ->assertJsonPath('data.status', 'Berlaku')
             ->assertJsonPath('data.missing_document_count', 1)
@@ -127,7 +127,7 @@ class ActivationTest extends TestCase
         $placement = $this->placement();
         $object = PlacementObject::factory()->hasAttached(SubUnit::findOrFail($placement['sub_unit_id']))->create(['name' => 'Parkir']);
 
-        $this->send('/api/v1/employee-activations', $this->form([], [...$placement, 'placement_object_id' => $object->id]))
+        $this->send('/api/v1/employee-additions', $this->form([], [...$placement, 'placement_object_id' => $object->id]))
             ->assertCreated()
             ->assertJsonPath('data.items.0.placement.placement_object_id', $object->id)
             ->assertJsonPath('data.items.0.placement.placement_object_name', 'Parkir');
@@ -139,7 +139,7 @@ class ActivationTest extends TestCase
     {
         $nextWeek = Carbon::today()->addWeek()->toDateString();
 
-        $this->send('/api/v1/employee-activations', $this->form([], ['effective_date' => $nextWeek]))->assertCreated();
+        $this->send('/api/v1/employee-additions', $this->form([], ['effective_date' => $nextWeek]))->assertCreated();
         $this->assertSame('Belum Aktif', $this->newcomer->fresh()->active_status);
 
         $this->travel(8)->days();
@@ -152,7 +152,7 @@ class ActivationTest extends TestCase
     {
         $draft = Employee::factory()->create(['ktp_number' => null, 'religion' => null]);
 
-        $errors = $this->send('/api/v1/employee-activations', $this->form([], ['employee_id' => $draft->id]))
+        $errors = $this->send('/api/v1/employee-additions', $this->form([], ['employee_id' => $draft->id]))
             ->assertUnprocessable()
             ->json('errors');
 
@@ -161,7 +161,7 @@ class ActivationTest extends TestCase
 
     public function test_tmt_cannot_be_before_hire_date_and_transfer_in_needs_origin_unit(): void
     {
-        $errors = $this->send('/api/v1/employee-activations', $this->form([], [
+        $errors = $this->send('/api/v1/employee-additions', $this->form([], [
             'type' => 'Mutasi Masuk', 'effective_date' => '2025-12-31',
         ]))->json('errors');
 
@@ -171,7 +171,7 @@ class ActivationTest extends TestCase
 
     public function test_partly_filled_per_person_document_must_be_complete(): void
     {
-        $errors = $this->send('/api/v1/employee-activations', $this->form(['document_scope' => 'Per Orang'], [
+        $errors = $this->send('/api/v1/employee-additions', $this->form(['document_scope' => 'Per Orang'], [
             'document_type' => 'SK',
         ]))->json('errors');
 
@@ -182,7 +182,7 @@ class ActivationTest extends TestCase
 
     public function test_collective_document_with_file_is_saved_and_used_for_assignment(): void
     {
-        $id = $this->send('/api/v1/employee-activations', $this->form([
+        $id = $this->send('/api/v1/employee-additions', $this->form([
             'document_type' => 'Memo', 'document_number' => 'M-01', 'document_date' => '2026-10-01',
             'document_file' => UploadedFile::fake()->create('memo.pdf', 20, 'application/pdf'),
         ], $this->placement()))
@@ -191,18 +191,18 @@ class ActivationTest extends TestCase
             ->assertJsonPath('data.missing_document_count', 0)
             ->json('data.id');
 
-        $this->get("/api/v1/employee-activations/{$id}/files")->assertOk();
+        $this->get("/api/v1/employee-additions/{$id}/files")->assertOk();
         $this->assertSame('M-01', PositionAssignment::where('employee_id', $this->newcomer->id)->first()->decree_number);
     }
 
     public function test_cancel_requires_reason_and_returns_employee_to_pending(): void
     {
-        $id = $this->send('/api/v1/employee-activations', $this->form([], $this->placement()))->json('data.id');
+        $id = $this->send('/api/v1/employee-additions', $this->form([], $this->placement()))->json('data.id');
 
-        $this->postJson("/api/v1/employee-activations/{$id}/cancel", ['reason' => ''])
+        $this->postJson("/api/v1/employee-additions/{$id}/cancel", ['reason' => ''])
             ->assertJsonPath('errors.reason.0', 'Alasan Pembatalan wajib diisi');
 
-        $this->postJson("/api/v1/employee-activations/{$id}/cancel", ['reason' => 'Salah input'])
+        $this->postJson("/api/v1/employee-additions/{$id}/cancel", ['reason' => 'Salah input'])
             ->assertOk()
             ->assertJsonPath('data.status', 'Dibatalkan');
 
@@ -215,31 +215,31 @@ class ActivationTest extends TestCase
 
     public function test_cancel_is_blocked_when_new_assignment_has_subordinates(): void
     {
-        $id = $this->send('/api/v1/employee-activations', $this->form([], $this->placement()))->json('data.id');
+        $id = $this->send('/api/v1/employee-additions', $this->form([], $this->placement()))->json('data.id');
         $newAssignment = PositionAssignment::where('employee_id', $this->newcomer->id)->first();
         PositionAssignment::factory()->atBrmLevel(5)->create()->supervisors()->attach($newAssignment);
 
-        $this->postJson("/api/v1/employee-activations/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
+        $this->postJson("/api/v1/employee-additions/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
     }
 
     public function test_active_employee_cannot_be_activated_again(): void
     {
         $active = Employee::factory()->active()->create();
 
-        $errors = $this->send('/api/v1/employee-activations', $this->form([], ['employee_id' => $active->id]))->json('errors');
+        $errors = $this->send('/api/v1/employee-additions', $this->form([], ['employee_id' => $active->id]))->json('errors');
 
         $this->assertSame("{$active->name} sudah aktif", $errors['items.baru-1.employee_id'][0]);
     }
 
     public function test_only_draft_can_be_updated_or_deleted(): void
     {
-        $draftId = $this->send('/api/v1/employee-activations', $this->form(['action' => 'draft']))->json('data.id');
-        $this->deleteJson("/api/v1/employee-activations/{$draftId}")->assertOk();
+        $draftId = $this->send('/api/v1/employee-additions', $this->form(['action' => 'draft']))->json('data.id');
+        $this->deleteJson("/api/v1/employee-additions/{$draftId}")->assertOk();
         $this->assertModelExists($this->newcomer);
 
-        $effectiveId = $this->send('/api/v1/employee-activations', $this->form())->json('data.id');
-        $this->send("/api/v1/employee-activations/{$effectiveId}", $this->form(), 'put')->assertConflict();
-        $this->deleteJson("/api/v1/employee-activations/{$effectiveId}")->assertConflict();
+        $effectiveId = $this->send('/api/v1/employee-additions', $this->form())->json('data.id');
+        $this->send("/api/v1/employee-additions/{$effectiveId}", $this->form(), 'put')->assertConflict();
+        $this->deleteJson("/api/v1/employee-additions/{$effectiveId}")->assertConflict();
         $this->assertNotNull(EmployeeActivation::find($effectiveId));
     }
 }

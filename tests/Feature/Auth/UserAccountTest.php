@@ -16,7 +16,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian menu Akun (/users) dan data peran di /login & /me.
+ * Pengujian menu Akun (/admin-accounts) dan data peran di /login & /me.
  */
 class UserAccountTest extends TestCase
 {
@@ -73,7 +73,7 @@ class UserAccountTest extends TestCase
         $employee = Employee::factory()->create(['nik' => '20230007']);
         $subUnit = SubUnit::factory()->create();
 
-        $response = $this->postJson('/api/v1/users', $this->form($employee, [
+        $response = $this->postJson('/api/v1/admin-accounts', $this->form($employee, [
             'role' => 'Admin Sub Unit', 'sub_unit_id' => $subUnit->id,
         ]))
             ->assertCreated()
@@ -94,7 +94,7 @@ class UserAccountTest extends TestCase
         Sanctum::actingAs($this->admin);
         $employee = Employee::factory()->create(['nik' => null]);
 
-        $this->postJson('/api/v1/users', $this->form($employee))
+        $this->postJson('/api/v1/admin-accounts', $this->form($employee))
             ->assertCreated()
             ->assertJsonPath('data.nik', null)
             ->assertJsonPath('data.sub_unit', null);
@@ -105,11 +105,11 @@ class UserAccountTest extends TestCase
         Sanctum::actingAs($this->admin);
         $employee = Employee::factory()->create();
 
-        $this->postJson('/api/v1/users', $this->form($employee, ['role' => 'Admin Sub Unit']))
+        $this->postJson('/api/v1/admin-accounts', $this->form($employee, ['role' => 'Admin Sub Unit']))
             ->assertUnprocessable()
             ->assertJsonPath('errors.sub_unit_id.0', 'Sub unit wajib dipilih untuk Admin Sub Unit');
 
-        $this->postJson('/api/v1/users', $this->form($employee, ['sub_unit_id' => SubUnit::factory()->create()->id]))
+        $this->postJson('/api/v1/admin-accounts', $this->form($employee, ['sub_unit_id' => SubUnit::factory()->create()->id]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.sub_unit_id.0', 'Superadmin tidak terikat sub unit; kosongkan sub unit');
     }
@@ -121,13 +121,13 @@ class UserAccountTest extends TestCase
         User::factory()->create(['employee_id' => $owner->id]);
         $inactive = Employee::factory()->create(['active_status' => EmployeeActiveStatus::Inactive->value]);
 
-        $this->postJson('/api/v1/users', $this->form($owner))
+        $this->postJson('/api/v1/admin-accounts', $this->form($owner))
             ->assertUnprocessable()
             ->assertJsonPath('errors.employee_id.0', 'Karyawan ini sudah punya akun');
-        $this->postJson('/api/v1/users', $this->form($inactive))
+        $this->postJson('/api/v1/admin-accounts', $this->form($inactive))
             ->assertUnprocessable()
             ->assertJsonPath('errors.employee_id.0', 'Karyawan sudah nonaktif');
-        $this->postJson('/api/v1/users', [])
+        $this->postJson('/api/v1/admin-accounts', [])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['employee_id', 'name', 'email', 'role', 'password']);
     }
@@ -138,12 +138,12 @@ class UserAccountTest extends TestCase
         $employee = Employee::factory()->create();
         $user = User::factory()->create(['employee_id' => $employee->id, 'password' => 'Lama#1234']);
 
-        $this->putJson("/api/v1/users/{$user->id}", $this->form($employee, ['name' => 'Nama Baru', 'password' => '']))
+        $this->putJson("/api/v1/admin-accounts/{$user->id}", $this->form($employee, ['name' => 'Nama Baru', 'password' => '']))
             ->assertOk()
             ->assertJsonPath('data.name', 'Nama Baru');
         $this->assertTrue(Hash::check('Lama#1234', $user->refresh()->password));
 
-        $this->putJson("/api/v1/users/{$user->id}", $this->form($employee, ['password' => 'Baru#5678']))->assertOk();
+        $this->putJson("/api/v1/admin-accounts/{$user->id}", $this->form($employee, ['password' => 'Baru#5678']))->assertOk();
         $this->assertTrue(Hash::check('Baru#5678', $user->refresh()->password));
     }
 
@@ -152,11 +152,11 @@ class UserAccountTest extends TestCase
         Sanctum::actingAs($this->admin);
         $other = User::factory()->subUnitAdmin()->create(['name' => 'Budi']);
 
-        $this->getJson('/api/v1/users')
+        $this->getJson('/api/v1/admin-accounts')
             ->assertOk()
             ->assertJsonCount(2, 'data')
             ->assertJsonPath('data.1.name', 'Budi');
-        $this->getJson("/api/v1/users/{$other->id}")
+        $this->getJson("/api/v1/admin-accounts/{$other->id}")
             ->assertOk()
             ->assertJsonPath('data.role', 'Admin Sub Unit')
             ->assertJsonPath('data.sub_unit.id', $other->sub_unit_id);
@@ -172,12 +172,12 @@ class UserAccountTest extends TestCase
         $user = User::factory()->subUnitAdmin()->create();
         $user->createToken('dashboard');
 
-        $this->postJson("/api/v1/users/{$user->id}/deactivate")
+        $this->postJson("/api/v1/admin-accounts/{$user->id}/deactivate")
             ->assertOk()
             ->assertJsonPath('data.is_active', false);
         $this->assertSame(0, $user->tokens()->count());
 
-        $this->postJson("/api/v1/users/{$user->id}/activate")
+        $this->postJson("/api/v1/admin-accounts/{$user->id}/activate")
             ->assertOk()
             ->assertJsonPath('data.is_active', true)
             ->assertJsonPath('data.deactivated_at', null);
@@ -189,7 +189,7 @@ class UserAccountTest extends TestCase
         $employee = Employee::factory()->create(['active_status' => EmployeeActiveStatus::Inactive->value]);
         $user = User::factory()->inactive()->create(['employee_id' => $employee->id]);
 
-        $this->postJson("/api/v1/users/{$user->id}/activate")
+        $this->postJson("/api/v1/admin-accounts/{$user->id}/activate")
             ->assertUnprocessable()
             ->assertJsonPath('errors.is_active.0', 'Karyawan pemilik akun sudah nonaktif, jadi akunnya tidak bisa diaktifkan');
     }
@@ -199,13 +199,13 @@ class UserAccountTest extends TestCase
         Sanctum::actingAs($this->admin);
         $user = User::factory()->subUnitAdmin()->create();
 
-        $this->deleteJson("/api/v1/users/{$user->id}")->assertOk();
+        $this->deleteJson("/api/v1/admin-accounts/{$user->id}")->assertOk();
         $this->assertModelMissing($user);
 
-        $this->deleteJson("/api/v1/users/{$this->admin->id}")
+        $this->deleteJson("/api/v1/admin-accounts/{$this->admin->id}")
             ->assertUnprocessable()
             ->assertJsonPath('errors.user.0', 'Anda tidak dapat menghapus akun Anda sendiri');
-        $this->postJson("/api/v1/users/{$this->admin->id}/deactivate")
+        $this->postJson("/api/v1/admin-accounts/{$this->admin->id}/deactivate")
             ->assertUnprocessable()
             ->assertJsonPath('errors.is_active.0', 'Anda tidak dapat menonaktifkan akun Anda sendiri');
     }
@@ -216,7 +216,7 @@ class UserAccountTest extends TestCase
         $employee = Employee::factory()->create();
         $this->admin->update(['employee_id' => $employee->id]);
 
-        $this->putJson("/api/v1/users/{$this->admin->id}", $this->form($employee, [
+        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", $this->form($employee, [
             'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id,
         ]))
             ->assertUnprocessable()
@@ -224,7 +224,7 @@ class UserAccountTest extends TestCase
 
         // Dengan Admin SDM aktif lain, penurunan peran boleh.
         User::factory()->create();
-        $this->putJson("/api/v1/users/{$this->admin->id}", $this->form($employee, [
+        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", $this->form($employee, [
             'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id,
         ]))->assertOk();
     }

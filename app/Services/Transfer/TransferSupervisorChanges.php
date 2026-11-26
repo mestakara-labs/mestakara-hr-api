@@ -44,7 +44,7 @@ class TransferSupervisorChanges
     }
 
     /**
-     * Perkiraan untuk isian yang belum disimpan pun bisa (POST /transfers/preview).
+     * Perkiraan untuk isian yang belum disimpan pun bisa (POST /employee-transfers/preview).
      *
      * @param  list<array{id: string, employee_id: string, from_assignment_id: string, position_id: string, restore_subordinates: bool}>  $items
      * @return array{supervisor_changes: list<array>, restorable_counts: array<string, int>}

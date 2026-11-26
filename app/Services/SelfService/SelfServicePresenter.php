@@ -178,7 +178,7 @@ class SelfServicePresenter
                 'id' => $file->id,
                 'name' => $file->original_name,
                 'size' => $file->size_bytes,
-                'url' => config('hr.file_url_prefix')."/self-service-requests/{$request->id}/attachments/{$file->id}",
+                'url' => config('hr.file_url_prefix')."/leave-requests/{$request->id}/attachments/{$file->id}",
             ])->values(),
             'timeline' => $this->timeline($request),
             'checks' => $this->checks($request),

@@ -15,7 +15,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian Penonaktifan Karyawan (/employee-terminations).
+ * Pengujian Penonaktifan Karyawan (/employee-deactivations).
  *
  * Struktur contoh:
  *
@@ -91,7 +91,7 @@ class TerminationTest extends TestCase
 
     public function test_submit_requires_document(): void
     {
-        $this->send('/api/v1/employee-terminations', $this->form(['document_type' => '', 'document_number' => '', 'document_date' => '', 'document_file' => null]))
+        $this->send('/api/v1/employee-deactivations', $this->form(['document_type' => '', 'document_number' => '', 'document_date' => '', 'document_file' => null]))
             ->assertUnprocessable()
             ->assertJsonPath('errors.document_type.0', 'Pilih Jenis Dokumen')
             ->assertJsonPath('errors.document_file.0', 'Unggah file dokumen');
@@ -99,7 +99,7 @@ class TerminationTest extends TestCase
 
     public function test_draft_can_be_saved_without_document(): void
     {
-        $this->send('/api/v1/employee-terminations', $this->form(['action' => 'draft', 'document_type' => '', 'document_file' => null]))
+        $this->send('/api/v1/employee-deactivations', $this->form(['action' => 'draft', 'document_type' => '', 'document_file' => null]))
             ->assertCreated()
             ->assertJsonPath('data.status', 'Draf')
             // Perkiraan dampak: jabatan diakhiri kemarin, staf dialihkan ke Manager.
@@ -109,7 +109,7 @@ class TerminationTest extends TestCase
 
     public function test_submit_applies_impact_and_deactivates_employee_and_account(): void
     {
-        $this->send('/api/v1/employee-terminations', $this->form())
+        $this->send('/api/v1/employee-deactivations', $this->form())
             ->assertCreated()
             ->assertJsonPath('data.status', 'Berlaku')
             ->assertJsonPath('data.items.0.employee.active_status', 'Nonaktif')
@@ -123,13 +123,13 @@ class TerminationTest extends TestCase
         $this->getJson("/api/v1/employees/{$this->leaver->id}")
             ->assertJsonPath('data.active_status', 'Nonaktif')
             ->assertJsonPath('data.inactive_since', Carbon::today()->toDateString());
-        $this->getJson("/api/v1/position-assignments/{$this->staff->id}/supervisor-history")
+        $this->getJson("/api/v1/employee-positions/{$this->staff->id}/supervisor-history")
             ->assertJsonPath('data.0.source', 'Penonaktifan M-099');
     }
 
     public function test_preview_shows_impact_without_saving(): void
     {
-        $this->postJson('/api/v1/employee-terminations/preview', ['items' => [
+        $this->postJson('/api/v1/employee-deactivations/preview', ['items' => [
             ['id' => 'baru-1', 'employee_id' => $this->leaver->id, 'effective_date' => Carbon::today()->toDateString()],
         ]])
             ->assertOk()
@@ -143,13 +143,13 @@ class TerminationTest extends TestCase
     {
         $contractor = Employee::factory()->active()->create(['employment_status' => 'Karyawan PKWT']);
 
-        $errors = $this->send('/api/v1/employee-terminations', $this->form([], ['employee_id' => $contractor->id, 'type' => 'Pensiun']))->json('errors');
+        $errors = $this->send('/api/v1/employee-deactivations', $this->form([], ['employee_id' => $contractor->id, 'type' => 'Pensiun']))->json('errors');
         $this->assertSame('Pensiun hanya untuk Karyawan Tetap', $errors['items.baru-1.type'][0]);
 
-        $errors = $this->send('/api/v1/employee-terminations', $this->form([], ['type' => 'PHK']))->json('errors');
+        $errors = $this->send('/api/v1/employee-deactivations', $this->form([], ['type' => 'PHK']))->json('errors');
         $this->assertSame('Alasan wajib diisi', $errors['items.baru-1.reason'][0]);
 
-        $errors = $this->send('/api/v1/employee-terminations', $this->form([], ['type' => 'Mutasi Keluar']))->json('errors');
+        $errors = $this->send('/api/v1/employee-deactivations', $this->form([], ['type' => 'Mutasi Keluar']))->json('errors');
         $this->assertSame('Unit Tujuan wajib diisi', $errors['items.baru-1.destination_unit'][0]);
     }
 
@@ -157,16 +157,16 @@ class TerminationTest extends TestCase
     {
         $pending = Employee::factory()->create();
 
-        $errors = $this->send('/api/v1/employee-terminations', $this->form([], ['employee_id' => $pending->id]))->json('errors');
+        $errors = $this->send('/api/v1/employee-deactivations', $this->form([], ['employee_id' => $pending->id]))->json('errors');
 
         $this->assertSame("{$pending->name} tidak sedang Aktif", $errors['items.baru-1.employee_id'][0]);
     }
 
     public function test_cancel_restores_assignments_supervisors_and_account(): void
     {
-        $id = $this->send('/api/v1/employee-terminations', $this->form())->json('data.id');
+        $id = $this->send('/api/v1/employee-deactivations', $this->form())->json('data.id');
 
-        $this->postJson("/api/v1/employee-terminations/{$id}/cancel", ['reason' => 'Batal mengundurkan diri'])
+        $this->postJson("/api/v1/employee-deactivations/{$id}/cancel", ['reason' => 'Batal mengundurkan diri'])
             ->assertOk()
             ->assertJsonPath('data.status', 'Dibatalkan')
             ->assertJsonPath('data.items.0.impact', null);
@@ -180,12 +180,12 @@ class TerminationTest extends TestCase
     public function test_cancel_is_blocked_after_reactivation(): void
     {
         $this->travelTo(Carbon::today()->subMonths(2));
-        $id = $this->send('/api/v1/employee-terminations', $this->form())->json('data.id');
+        $id = $this->send('/api/v1/employee-deactivations', $this->form())->json('data.id');
         $this->travelBack();
 
         // Karyawan diaktifkan kembali lewat Penambahan.
         EmployeeEducation::create(['employee_id' => $this->leaver->id, 'level' => 'S1', 'graduation_year' => 2010]);
-        $this->send('/api/v1/employee-activations', [
+        $this->send('/api/v1/employee-additions', [
             'document_scope' => 'Kolektif', 'notes' => '', 'action' => 'submit',
             'items' => json_encode([[
                 'id' => 'baru-1', 'employee_id' => $this->leaver->id, 'type' => 'Pengaktifan Kembali',
@@ -194,14 +194,14 @@ class TerminationTest extends TestCase
         ])->assertCreated();
 
         $this->assertSame('Aktif', $this->leaver->fresh()->active_status);
-        $this->postJson("/api/v1/employee-terminations/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
+        $this->postJson("/api/v1/employee-deactivations/{$id}/cancel", ['reason' => 'Batal'])->assertConflict();
     }
 
     public function test_employee_in_draft_termination_cannot_be_transferred(): void
     {
-        $this->send('/api/v1/employee-terminations', $this->form(['action' => 'draft']))->assertCreated();
+        $this->send('/api/v1/employee-deactivations', $this->form(['action' => 'draft']))->assertCreated();
 
-        $errors = $this->send('/api/v1/transfers', [
+        $errors = $this->send('/api/v1/employee-transfers', [
             'type' => 'Rotasi', 'action' => 'draft',
             'items' => json_encode([['id' => 'baru-1', 'employee_id' => $this->leaver->id]]),
         ])->json('errors');

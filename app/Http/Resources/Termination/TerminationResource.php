@@ -90,6 +90,6 @@ class TerminationResource extends JsonResource
     {
         $query = $itemId ? "?item={$itemId}" : '';
 
-        return config('hr.file_url_prefix')."/employee-terminations/{$this->id}/files{$query}";
+        return config('hr.file_url_prefix')."/employee-deactivations/{$this->id}/files{$query}";
     }
 }

@@ -125,9 +125,9 @@ class TransferResource extends JsonResource
         ];
     }
 
-    /** Alamat dokumen usulan lewat front end, mis. "/api/transfers/{id}/documents?type=scan". */
+    /** Alamat dokumen usulan lewat front end, mis. "/api/employee-transfers/{id}/documents?type=scan". */
     private function documentUrl(string $query): string
     {
-        return config('hr.file_url_prefix')."/transfers/{$this->id}/documents?{$query}";
+        return config('hr.file_url_prefix')."/employee-transfers/{$this->id}/documents?{$query}";
     }
 }

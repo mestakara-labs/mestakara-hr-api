@@ -110,6 +110,6 @@ class ActivationResource extends JsonResource
     {
         $query = $itemId ? "?item={$itemId}" : '';
 
-        return config('hr.file_url_prefix')."/employee-activations/{$this->id}/files{$query}";
+        return config('hr.file_url_prefix')."/employee-additions/{$this->id}/files{$query}";
     }
 }

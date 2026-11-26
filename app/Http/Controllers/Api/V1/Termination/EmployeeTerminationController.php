@@ -17,15 +17,15 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Usulan Penonaktifan Karyawan.
  *
- *   GET    /employee-terminations                   daftar usulan (terbaru di atas)
- *   POST   /employee-terminations                   buat usulan (multipart, lihat ProposalRequest)
- *   POST   /employee-terminations/preview           Pratinjau Dampak (tanpa menyimpan)
- *   GET    /employee-terminations/{id}              detail usulan (+ dampak per karyawan)
- *   PUT    /employee-terminations/{id}              ubah usulan Draf (multipart)
- *   DELETE /employee-terminations/{id}              hapus usulan Draf
- *   POST   /employee-terminations/{id}/documents    ganti dokumen usulan Berlaku
- *   POST   /employee-terminations/{id}/cancel       batalkan usulan Berlaku (alasan wajib)
- *   GET    /employee-terminations/{id}/files        buka file dokumen (?item= untuk per orang)
+ *   GET    /employee-deactivations                   daftar usulan (terbaru di atas)
+ *   POST   /employee-deactivations                   buat usulan (multipart, lihat ProposalRequest)
+ *   POST   /employee-deactivations/preview           Pratinjau Dampak (tanpa menyimpan)
+ *   GET    /employee-deactivations/{id}              detail usulan (+ dampak per karyawan)
+ *   PUT    /employee-deactivations/{id}              ubah usulan Draf (multipart)
+ *   DELETE /employee-deactivations/{id}              hapus usulan Draf
+ *   POST   /employee-deactivations/{id}/documents    ganti dokumen usulan Berlaku
+ *   POST   /employee-deactivations/{id}/cancel       batalkan usulan Berlaku (alasan wajib)
+ *   GET    /employee-deactivations/{id}/files        buka file dokumen (?item= untuk per orang)
  */
 class EmployeeTerminationController extends Controller
 {

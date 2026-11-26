@@ -15,8 +15,8 @@ use Illuminate\Http\Request;
 /**
  * Mengubah status usulan mutasi.
  *
- *   POST /transfers/{id}/activate   unggah scan SK bertanda tangan -> Berlaku (dari Menunggu Dokumen)
- *   POST /transfers/{id}/cancel     batalkan usulan (Berlaku: alasan wajib & semua perubahan dikembalikan)
+ *   POST /employee-transfers/{id}/activate   unggah scan SK bertanda tangan -> Berlaku (dari Menunggu Dokumen)
+ *   POST /employee-transfers/{id}/cancel     batalkan usulan (Berlaku: alasan wajib & semua perubahan dikembalikan)
  */
 class TransferStatusController extends Controller
 {

@@ -3,42 +3,61 @@
 namespace App\Services\SelfService;
 
 use App\Enums\EmployeeActiveStatus;
+use App\Enums\OvertimeType;
 use App\Enums\PayrollPeriodStatus;
 use App\Enums\SelfServiceStatus;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
+use App\Models\OvertimeEntry;
 use App\Models\PayrollPeriod;
 use App\Models\Schedule;
 use App\Models\SelfServiceRequest;
+use App\Services\Attendance\AttendancePeriod;
+use App\Services\Attendance\DwPay;
 use App\Services\Attendance\OvertimeCost;
 use App\Services\Attendance\OvertimeRules;
+use App\Services\Dashboard\DashboardCache;
 use App\Services\Employee\EmployeeIdentity;
+use App\Services\Payroll\PayrollData;
 use App\Support\SubUnitAccess;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * REKAP LEMBUR (desain v2 Bagian D, lembur.rekap): HANYA lembur DISETUJUI (termasuk yang disesuaikan) dari Approval
- * Lembur, dirangkum per karyawan. Menunggu & ditolak tidak dihitung. Admin Sub Unit: karyawan sub unitnya pada tanggal
- * lembur.
+ * REKAP LEMBUR (desain v2 Bagian D & N, lembur.rekap): baris LEMBUR YANG DIBAYAR Daftar Upah = tabel overtime_entries
+ * pada rentang tanggal, SEMUA sumber (mobile / import_excel / manual / rekomendasi_sistem), dirangkum per karyawan.
+ * Baris dari Approval Lembur (self_service_requests.overtime_entry_id) membawa info pengajuannya (jam diajukan, atasan,
+ * verifikator, disesuaikan); baris lain: diajukan = disetujui = jam entri. Pengajuan menunggu / ditolak tidak dihitung
+ * (summary.pending tetap dari pengajuan). Admin Sub Unit: karyawan sub unitnya pada tanggal lembur.
  *
- * payroll_status per karyawan: locked (semua tanggal di periode upah yang dikunci) · included (sudah jadi baris lembur
- * Daftar Upah) · not_included.
+ * RUPIAH = Daftar Upah: per karyawan, bulan, & jenis lembur (reguler / DW), jumlahnya = regular_overtime_pay /
+ * dw_overtime_pay baris Daftar Upah bulan itu (potret bila dikunci). Jumlah itu dibagi ke baris-baris lembur sebanding
+ * upah per tanggalnya (rumus DwPay, menit satu tanggal dijumlah dulu; beberapa baris di tanggal yang sama dibagi menurut
+ * menit), sisa pembulatan rupiah ke pecahan terbesar. Karyawan yang tidak ada di Daftar Upah (bukan Casual / DW): rumus
+ * DwPay dengan skema pada tanggal lembur.
+ *
+ * payroll_status per karyawan: locked (semua tanggal di periode upah yang dikunci) · included (semua baris sudah baris
+ * lembur Daftar Upah) · not_included (tidak terjadi lagi sejak sumbernya overtime_entries; tetap diterima saringan).
  */
 class OvertimeRecap
 {
-    public function __construct(private OvertimeApprovalService $approvals) {}
+    /** @var array<string, array<string, array<string, mixed>>> baris Daftar Upah per bulan (memo satu permintaan) */
+    private array $payrollRows = [];
+
+    public function __construct(private OvertimeApprovalService $approvals, private DashboardCache $cache) {}
 
     /**
-     * Lembur disetujui sebagai baris datar.
+     * Lembur yang dibayar Daftar Upah sebagai baris datar (satu baris = satu entri lembur).
      *
      * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
     public function approvedRows(array $filters): Collection
     {
-        return $this->rows([...$this->scoped($filters), 'status' => SelfServiceStatus::Approved->value]);
+        return $this->rows($this->scoped($filters));
     }
 
     /**
@@ -178,9 +197,10 @@ class OvertimeRecap
     public function employee(Employee $employee, array $filters): array
     {
         $scoped = [...$this->scoped($filters), 'employee_id' => $employee->id];
-        $all = $this->rows([...$scoped, 'status' => []]);
-        $rows = $all->where('status', SelfServiceStatus::Approved->value)->sortBy('date')->values();
-        $pending = $all->filter(fn (array $row) => in_array($row['status'], [SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value], true));
+        $rows = $this->rows($scoped);
+        $requests = $this->approvals->query([...$scoped, 'status' => []])->where('employee_id', $employee->id)
+            ->get(['id', 'status', 'start_time', 'end_time']);
+        $pending = $requests->filter(fn (SelfServiceRequest $request) => in_array($request->status, [SelfServiceStatus::PendingSupervisor, SelfServiceStatus::PendingHr], true));
         $cost = OvertimeCost::make();
         $schedules = Schedule::query()->with('shift')->where('employee_id', $employee->id)->whereNotNull('shift_id')
             ->whereDateBetween('work_date', $filters['date_from'], $filters['date_to'])->get()
@@ -196,7 +216,7 @@ class OvertimeRecap
                 'requested_minutes' => $rows->sum('requested_minutes'),
                 'approved_minutes' => $rows->sum('approved_minutes'),
                 'total_cost' => $rows->sum(fn (array $row) => (int) $row['cost']),
-                'requested_count' => $all->count(),
+                'requested_count' => $requests->count(),
             ],
             'items' => $rows->map(fn (array $row) => [
                 'id' => $row['id'],
@@ -210,61 +230,278 @@ class OvertimeRecap
                 'clock_out_at' => $clockOuts->get($row['date']),
                 'requested' => $row['requested'],
                 'approved' => $row['approved'],
-                'calculation' => $cost->calculation($cost->baseSalary($employee, $row['date']), $row['approved_minutes']),
+                'calculation' => $this->calculation($cost, $employee, $row),
                 'cost' => $row['cost'],
                 'approved_by' => $row['approved_by'],
                 'approved_at' => $row['approved_at'],
                 'supervisor' => $row['supervisor'],
                 'is_adjusted' => $row['is_adjusted'],
+                'source' => $row['source'],
+                'overtime_type' => $row['overtime_type'],
             ])->all(),
-            'pending' => ['count' => $pending->count(), 'minutes' => $pending->sum('requested_minutes')],
+            'pending' => [
+                'count' => $pending->count(),
+                'minutes' => $pending->sum(fn (SelfServiceRequest $request) => OvertimeRules::minutes(OvertimeApprovalService::time($request->start_time), OvertimeApprovalService::time($request->end_time))),
+            ],
         ];
     }
 
     /**
+     * Satu baris per entri lembur pada rentang & saringan, urut tanggal & jam mulai.
+     *
      * @param  array<string, mixed>  $filters
      * @return Collection<int, array<string, mixed>>
      */
     private function rows(array $filters): Collection
     {
+        $entries = $this->entryQuery($filters)
+            ->with(['employee.wageSchemes', ...EmployeeIdentity::relationsVia()])
+            ->orderBy('date')
+            ->orderBy('start_time')
+            ->get();
+        if ($entries->isEmpty()) {
+            return collect();
+        }
+
+        $requests = SelfServiceRequest::query()
+            ->whereIn('overtime_entry_id', $entries->modelKeys())
+            ->with(['supervisorDecider.employee', 'hrDecider'])
+            ->get()
+            ->keyBy('overtime_entry_id');
+        $costs = $this->costs($entries);
         $cost = OvertimeCost::make();
 
-        return $this->approvals->query($filters)
-            ->when($filters['employee_id'] ?? null, fn ($query, string $id) => $query->where('employee_id', $id))
-            ->with([...OvertimeApprovalService::RELATIONS, ...EmployeeIdentity::relationsVia()])
-            ->orderBy('start_date')
-            ->get()
-            ->map(function (SelfServiceRequest $request) use ($cost) {
-                $date = $request->start_date->toDateString();
-                $requestedMinutes = OvertimeRules::minutes(OvertimeApprovalService::time($request->start_time), OvertimeApprovalService::time($request->end_time));
-                $approvedMinutes = $this->approvals->approvedMinutes($request);
-                $baseSalary = $cost->baseSalary($request->employee, $date);
+        return $entries->map(function (OvertimeEntry $entry) use ($requests, $costs, $cost) {
+            $date = $entry->date->toDateString();
+            /** @var SelfServiceRequest|null $request */
+            $request = $requests->get($entry->id);
+            $approved = [
+                'start' => OvertimeApprovalService::time($entry->start_time),
+                'end' => OvertimeApprovalService::time($entry->end_time),
+                'duration_minutes' => $entry->duration_minutes,
+            ];
+            $requested = $request === null ? $approved : [
+                'start' => OvertimeApprovalService::time($request->start_time),
+                'end' => OvertimeApprovalService::time($request->end_time),
+                'duration_minutes' => OvertimeRules::minutes(OvertimeApprovalService::time($request->start_time), OvertimeApprovalService::time($request->end_time)),
+            ];
 
-                return [
-                    'id' => $request->id,
-                    'employee_id' => $request->employee_id,
-                    'identity' => EmployeeIdentity::of($request->employee, $date),
-                    'date' => $date,
-                    'status' => $request->status->value,
-                    'requested' => ['start' => OvertimeApprovalService::time($request->start_time), 'end' => OvertimeApprovalService::time($request->end_time), 'duration_minutes' => $requestedMinutes],
-                    'approved' => [
-                        'start' => OvertimeApprovalService::time($request->approved_start_time ?? $request->start_time),
-                        'end' => OvertimeApprovalService::time($request->approved_end_time ?? $request->end_time),
-                        'duration_minutes' => $approvedMinutes,
-                    ],
-                    'requested_minutes' => $requestedMinutes,
-                    'approved_minutes' => $approvedMinutes,
-                    'hourly_rate' => $request->hourly_rate ?? $cost->hourlyRate($baseSalary),
-                    'cost' => $request->approved_cost ?? $cost->cost($baseSalary, $approvedMinutes),
-                    'overtime_entry_id' => $request->overtime_entry_id,
-                    'approved_by' => $request->hrDecider === null ? null : ['name' => $request->hrDecider->name],
-                    // Atasan yang menyetujui (pengambil keputusan tahap atasan).
-                    'supervisor' => $request->supervisorDecider === null ? null
-                        : ['name' => $request->supervisorDecider->employee?->name ?? $request->supervisorDecider->name],
-                    'approved_at' => $request->hr_decided_at?->toIso8601String(),
-                    'is_adjusted' => $request->adjusted_at !== null,
-                ];
-            });
+            return [
+                'id' => $entry->id,
+                'employee_id' => $entry->employee_id,
+                'identity' => EmployeeIdentity::of($entry->employee, $date),
+                'date' => $date,
+                'source' => $entry->source?->value,
+                'overtime_type' => $entry->overtime_type->value,
+                'requested' => $requested,
+                'approved' => $approved,
+                'requested_minutes' => $requested['duration_minutes'],
+                'approved_minutes' => $entry->duration_minutes,
+                'hourly_rate' => $cost->hourlyRate($cost->baseSalary($entry->employee, $date)),
+                'cost' => $costs[$entry->id] ?? 0,
+                'overtime_entry_id' => $entry->id,
+                'request_id' => $request?->id,
+                'approved_by' => $request?->hrDecider === null ? null : ['name' => $request->hrDecider->name],
+                // Atasan yang menyetujui (pengambil keputusan tahap atasan).
+                'supervisor' => $request?->supervisorDecider === null ? null
+                    : ['name' => $request->supervisorDecider->employee?->name ?? $request->supervisorDecider->name],
+                'approved_at' => $request?->hr_decided_at?->toIso8601String(),
+                'is_adjusted' => $request?->adjusted_at !== null,
+            ];
+        })->values();
+    }
+
+    /**
+     * Entri lembur pada rentang tanggal + saringan halaman. Saringan penugasan / regu dicocokkan PADA TANGGAL LEMBUR.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return Builder<OvertimeEntry>
+     */
+    private function entryQuery(array $filters): Builder
+    {
+        $search = trim((string) ($filters['search'] ?? ''));
+
+        $query = OvertimeEntry::query()
+            ->when($filters['date_from'] ?? null, fn (Builder $query, string $from) => $query->whereDate('date', '>=', $from))
+            ->when($filters['date_to'] ?? null, fn (Builder $query, string $to) => $query->whereDate('date', '<=', $to))
+            ->when($filters['employee_id'] ?? null, fn (Builder $query, string $id) => $query->where('employee_id', $id))
+            ->when($filters['sub_unit_id'] ?? null, fn (Builder $query, string $id) => $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa->where('pa.sub_unit_id', $id)))
+            ->when($filters['division_id'] ?? null, fn (Builder $query, string $id) => $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa
+                ->whereIn('pa.position_id', DB::table('positions')->select('id')->where('division_id', $id))))
+            ->when($filters['placement_object_id'] ?? null, fn (Builder $query, string $id) => $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa->where('pa.placement_object_id', $id)))
+            ->when($filters['work_group_id'] ?? null, fn (Builder $query, string $id) => $this->whereWorkGroup($query, fn (QueryBuilder $wgm) => $wgm->where('wgm.work_group_id', $id)))
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $inner) => $inner
+                ->whereHas('employee', fn (Builder $employee) => $employee
+                    ->whereRaw('LOWER(name) LIKE ?', ['%'.mb_strtolower($search).'%'])
+                    ->orWhere('nik', 'like', "%{$search}%")
+                    ->orWhere('registration_number', 'like', "%{$search}%"))
+                ->orWhereExists(fn (QueryBuilder $request) => $request->select(DB::raw(1))
+                    ->from('self_service_requests')
+                    ->whereColumn('self_service_requests.overtime_entry_id', 'overtime_entries.id')
+                    ->where('self_service_requests.number', 'like', "%{$search}%"))));
+
+        if (($filters['employment_status'] ?? []) !== []) {
+            $query->whereHas('employee', fn (Builder $employee) => $employee->whereIn('employment_status', (array) $filters['employment_status']));
+        }
+        if (($filters['division_name'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa
+                ->join('positions as pd', 'pd.id', '=', 'pa.position_id')
+                ->join('divisions as d', 'd.id', '=', 'pd.division_id')
+                ->whereIn('d.name', $filters['division_name']));
+        }
+        if (($filters['position_title'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa
+                ->join('positions as p', 'p.id', '=', 'pa.position_id')
+                ->whereIn('p.title', $filters['position_title']));
+        }
+        if (($filters['sub_unit_ids'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa->whereIn('pa.sub_unit_id', $filters['sub_unit_ids']));
+        }
+        if (($filters['placement_object_name'] ?? []) !== []) {
+            $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa
+                ->join('placement_objects as po', 'po.id', '=', 'pa.placement_object_id')
+                ->whereIn('po.name', $filters['placement_object_name']));
+        }
+        if (($filters['work_group_name'] ?? []) !== []) {
+            $this->whereWorkGroup($query, fn (QueryBuilder $wgm) => $wgm
+                ->join('work_groups as wg', 'wg.id', '=', 'wgm.work_group_id')
+                ->whereIn('wg.name', $filters['work_group_name']));
+        }
+
+        return $query;
+    }
+
+    /** Penugasan (alias pa) yang berjalan pada tanggal lembur dan memenuhi $extra. */
+    private function whereAssignment(Builder $query, callable $extra): void
+    {
+        $query->whereExists(function (QueryBuilder $assignment) use ($extra) {
+            $assignment->select(DB::raw(1))
+                ->from('position_assignments as pa')
+                ->whereColumn('pa.employee_id', 'overtime_entries.employee_id')
+                ->whereRaw('DATE(pa.start_date) <= DATE(overtime_entries.date)')
+                ->where(fn (QueryBuilder $end) => $end->whereNull('pa.end_date')->orWhereRaw('DATE(pa.end_date) >= DATE(overtime_entries.date)'));
+            $extra($assignment);
+        });
+    }
+
+    /** Keanggotaan regu (alias wgm) yang berjalan pada tanggal lembur dan memenuhi $extra. */
+    private function whereWorkGroup(Builder $query, callable $extra): void
+    {
+        $query->whereExists(function (QueryBuilder $member) use ($extra) {
+            $member->select(DB::raw(1))
+                ->from('work_group_members as wgm')
+                ->whereColumn('wgm.employee_id', 'overtime_entries.employee_id')
+                ->whereRaw('DATE(wgm.start_date) <= DATE(overtime_entries.date)')
+                ->where(fn (QueryBuilder $end) => $end->whereNull('wgm.end_date')->orWhereRaw('DATE(wgm.end_date) >= DATE(overtime_entries.date)'));
+            $extra($member);
+        });
+    }
+
+    /**
+     * Rupiah per entri lembur = bagian dari upah lembur Daftar Upah (lihat dok kelas). Jumlah satu karyawan, satu bulan,
+     * satu jenis dibagi ke SEMUA entri bulan itu (bukan hanya yang lolos saringan), jadi angka satu baris tidak berubah
+     * karena saringan atau rentang tanggal.
+     *
+     * @param  Collection<int, OvertimeEntry>  $entries
+     * @return array<string, int> [id entri => rupiah]
+     */
+    private function costs(Collection $entries): array
+    {
+        $pay = DwPay::make();
+        $months = $entries->map(fn (OvertimeEntry $entry) => $entry->date->format('Y-m'))->unique()->sort()->values();
+        $employees = $entries->pluck('employee', 'employee_id');
+        $lockedPeriods = $this->lockedPeriods();
+        $monthEntries = OvertimeEntry::query()
+            ->whereIn('employee_id', $employees->keys())
+            ->where('date', '>=', $months->first().'-01')
+            ->where('date', '<', Carbon::parse($months->last().'-01')->addMonth()->toDateString())
+            ->get(['id', 'employee_id', 'date', 'overtime_type', 'duration_minutes'])
+            ->filter(fn (OvertimeEntry $entry) => $months->contains($entry->date->format('Y-m')));
+
+        $costs = [];
+        foreach ($monthEntries->groupBy(fn (OvertimeEntry $entry) => "{$entry->employee_id}|{$entry->date->format('Y-m')}|{$entry->overtime_type->value}") as $group) {
+            $first = $group->first();
+            $month = $first->date->format('Y-m');
+            $employee = $employees->get($first->employee_id);
+            $minutesPerDate = $group->groupBy(fn (OvertimeEntry $entry) => $entry->date->toDateString())
+                ->map(fn (Collection $sameDate) => (int) $sameDate->sum('duration_minutes'));
+
+            $weights = [];
+            foreach ($group as $entry) {
+                $dateMinutes = $minutesPerDate[$entry->date->toDateString()];
+                $scheme = $employee->wageSchemeOn($entry->date);
+                $datePay = $scheme === null ? 0 : $pay->payForMinutes($scheme, $dateMinutes);
+                $weights[$entry->id] = $dateMinutes > 0 ? $datePay * $entry->duration_minutes / $dateMinutes : 0;
+            }
+
+            $row = $this->payrollRows($month, isset($lockedPeriods[$month]))[$first->employee_id] ?? null;
+            $target = $row === null
+                ? (int) round(array_sum($weights))
+                : (int) $row[$first->overtime_type === OvertimeType::DailyWorker ? 'dw_overtime_pay' : 'regular_overtime_pay'];
+            $costs += self::allocate($target, array_sum($weights) > 0 ? $weights : $group->pluck('duration_minutes', 'id')->all());
+        }
+
+        return $costs;
+    }
+
+    /**
+     * Baris Daftar Upah satu bulan (potret bila dikunci), dari DashboardCache yang sama dengan dashboard.
+     *
+     * @return array<string, array<string, mixed>> dikunci id karyawan
+     */
+    private function payrollRows(string $month, bool $locked): array
+    {
+        return $this->payrollRows[$month] ??= $this->cache->remember(
+            'payroll', $month, app(SubUnitAccess::class)->subUnitId ?? 'all', $locked,
+            fn () => PayrollData::rowsOnly(new AttendancePeriod($month), $locked),
+        );
+    }
+
+    /**
+     * Bagi $total rupiah sebanding bobot; sisa pembulatan ke pecahan terbesar (jumlahnya selalu tepat $total).
+     *
+     * @param  array<string, float|int>  $weights
+     * @return array<string, int>
+     */
+    private static function allocate(int $total, array $weights): array
+    {
+        $sum = array_sum($weights);
+        if ($sum <= 0) {
+            return array_map(fn () => 0, $weights);
+        }
+
+        $shares = [];
+        $remainders = [];
+        foreach ($weights as $id => $weight) {
+            $exact = $total * $weight / $sum;
+            $shares[$id] = (int) floor($exact);
+            $remainders[$id] = $exact - $shares[$id];
+        }
+        arsort($remainders);
+        $left = $total - array_sum($shares);
+        foreach (array_keys($remainders) as $id) {
+            if ($left <= 0) {
+                break;
+            }
+            $shares[$id]++;
+            $left--;
+        }
+
+        return $shares;
+    }
+
+    /**
+     * Rincian "Perhitungan" (tarif × pengali) hanya bila rupiah baris persis hasil rumus itu; selain itu null
+     * (mis. beberapa baris di satu tanggal, atau Daftar Upah terkunci dengan skema lama).
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>|null
+     */
+    private function calculation(OvertimeCost $cost, Employee $employee, array $row): ?array
+    {
+        $calculation = $cost->calculation($cost->baseSalary($employee, $row['date']), $row['approved_minutes']);
+
+        return $calculation['total'] === $row['cost'] ? $calculation : null;
     }
 
     /**

@@ -263,6 +263,34 @@ Tetap:
 URL berkas di jawaban juga sudah memakai alamat baru: dokumen Penambahan/Penonaktifan, `decree_file_url` Jabatan, dokumen
 Mutasi, lampiran pengajuan, dan dokumen di riwayat status karyawan.
 
+### Bagian N: Rekap Lembur sama dengan lembur di Daftar Upah
+
+Endpoint tetap (`/overtime-recap`, `/summary`, `/{employee}`, dan kedua ekspor). Yang berubah:
+
+- Sumber rekap sekarang tabel `overtime_entries` pada rentang tanggal, dari semua sumber (`mobile`, `import_excel`,
+  `manual`, `rekomendasi_sistem`). Ini baris yang sama dengan yang dibayar Daftar Upah. Entri yang berasal dari pengajuan
+  (`self_service_requests.overtime_entry_id`) membawa jam diajukan, atasan, verifikator, dan tanda disesuaikan.
+- Rupiah per karyawan, per bulan, per jenis (reguler / DW) diambil dari baris Daftar Upah bulan itu
+  (`regular_overtime_pay` / `dw_overtime_pay`; potret bila periode dikunci). Jumlah itu dibagi ke baris lembur
+  sebanding upah per tanggalnya. Rumusnya DwPay: menit satu tanggal dijumlahkan dulu, lalu beberapa baris pada tanggal
+  yang sama dibagi menurut menit. Sisa pembulatan rupiah diberikan ke pecahan terbesar. Jadi untuk satu karyawan dan
+  satu bulan penuh, `total_cost` rekap = `overtime_pay` Daftar Upah, dan menitnya sama.
+  Rupiah satu baris tidak berubah karena saringan atau rentang tanggal.
+- Karyawan yang tidak ada di Daftar Upah (bukan Casual / Daily Worker) tetap dihitung dengan rumus DwPay dan skema
+  upah pada tanggal lembur.
+- Baris tanpa pengajuan: `requested` = `approved` = jam entri; `approved_by`, `supervisor`, dan `approved_at` bernilai
+  null; `is_adjusted` bernilai false.
+- `calculation` diisi hanya bila rupiah baris persis tarif × pengali. Bila tidak (beberapa baris pada satu tanggal, atau
+  potret dengan skema lama), nilainya null.
+- Field baru per item di `/overtime-recap/{employee}`: `source` dan `overtime_type`. `id` sekarang id entri lembur.
+  Ekspor per tanggal dan ekspor per karyawan mendapat kolom Jenis dan Sumber.
+- `pending` dan `requested_count` tetap dihitung dari pengajuan.
+- `payroll_status` per karyawan: `locked` bila semua bulannya dikunci, selain itu `included`. `not_included` tidak
+  terjadi lagi, tetapi masih diterima sebagai saringan.
+- Pengajuan disetujui yang tidak punya entri tidak bisa terjadi lewat aplikasi, karena persetujuan membuat entri dalam
+  satu transaksi. Kemungkinannya hanya bila entri itu kemudian dihapus admin di Data Lembur (`overtime_entry_id` menjadi
+  null). Pengajuan seperti itu tidak dibayar Daftar Upah, jadi tidak ikut rekap. Di data dev tidak ada.
+
 ## 6. Catatan terbuka
 
 - Endpoint lama `POST /leave-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).

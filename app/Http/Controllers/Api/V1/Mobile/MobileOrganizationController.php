@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Mobile;
 
+use App\Enums\EmployeeActiveStatus;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
@@ -10,6 +11,8 @@ use App\Models\PositionAssignment;
 use App\Models\Schedule;
 use App\Models\WorkGroupMember;
 use App\Services\Mobile\EmployeeContext;
+use App\Services\Mobile\SupervisorTree;
+use App\Services\SelfService\OvertimeSubmission;
 use App\Support\LocalTime;
 use App\Support\Mobile\MobileResponse;
 use Illuminate\Http\JsonResponse;
@@ -21,6 +24,7 @@ use Illuminate\Support\Carbon;
  *
  *   GET  /mobile/work-group            kelompok kerja: lokasi, pola minggu ini, atasan, anggota
  *   GET  /mobile/assignment-history    riwayat jabatan
+ *   GET  /mobile/organization          struktur organisasi: atasan berjenjang sampai puncak sub unit, saya, bawahan langsung
  *   GET  /mobile/notifications         50 notifikasi terbaru
  *   POST /mobile/notifications/read    { ids?: [] } tandai dibaca (kosong = semua)
  */
@@ -76,6 +80,71 @@ class MobileOrganizationController extends Controller
                 'is_me' => $member->id === $employee->id,
             ])->values(),
         ]);
+    }
+
+    /**
+     * Struktur organisasi
+     *
+     * supervisors = atasan langsung lalu atasannya, naik sampai puncak sub unit saya (atasan di sub unit lain berhenti),
+     * urut dari yang TERTINGGI. Bila punya beberapa atasan langsung, dipakai yang pertama menurut nama.
+     * Per orang: { employee_id, name, initials, position_title, brm_level, employment_status, badge, is_direct_supervisor }.
+     * badge = status kepegawaian singkat (Tetap / PKWT / Casual / Daily Worker); untuk saya = "BRM-n".
+     */
+    public function organization(Request $request, SupervisorTree $tree): JsonResponse
+    {
+        $employee = $request->user()->employee;
+        $today = LocalTime::today();
+        $main = $this->context->mainAssignment($employee, $today);
+        $subUnitId = $main?->sub_unit_id;
+
+        $chain = [];
+        $seen = [$employee->id => true];
+        $current = $employee;
+        while (true) {
+            $next = $this->context->directSupervisors($current, $today)->first(fn (Employee $supervisor) => ! isset($seen[$supervisor->id]));
+            if ($next === null || ($subUnitId !== null && $this->context->mainAssignment($next, $today)?->sub_unit_id !== $subUnitId)) {
+                break;
+            }
+            $seen[$next->id] = true;
+            $chain[] = $next;
+            $current = $next;
+        }
+
+        $subordinates = Employee::query()
+            ->whereKey($tree->directSubordinateIdsOf($employee->id, $today))
+            ->where('active_status', EmployeeActiveStatus::Active->value)
+            ->orderBy('name')
+            ->get();
+        $groupName = $this->context->workGroupName($employee, $today);
+
+        return MobileResponse::ok([
+            'title' => implode(' · ', array_filter([$groupName, $main?->subUnit?->name])),
+            'work_group_name' => $groupName,
+            'sub_unit_name' => $main?->subUnit?->name,
+            'supervisors' => array_map(fn (Employee $supervisor) => $this->person($supervisor, $today, $supervisor->id === ($chain[0]->id ?? null)), array_reverse($chain)),
+            'me' => $this->person($employee, $today, false, true),
+            'subordinates' => $subordinates->map(fn (Employee $subordinate) => $this->person($subordinate, $today, false))->values(),
+            'direct_subordinate_count' => $subordinates->count(),
+            'source_note' => 'Data dari Master Organisasi',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function person(Employee $employee, Carbon $date, bool $isDirectSupervisor, bool $isMe = false): array
+    {
+        $position = $this->context->mainAssignment($employee, $date)?->position;
+        $status = $employee->employment_status === null ? null : trim(str_replace('Karyawan', '', $employee->employment_status));
+
+        return [
+            'employee_id' => $employee->id,
+            'name' => $employee->name,
+            'initials' => OvertimeSubmission::initials($employee->name),
+            'position_title' => $position?->title,
+            'brm_level' => $position?->brm_level,
+            'employment_status' => $employee->employment_status,
+            'badge' => $isMe && $position !== null ? "BRM-{$position->brm_level}" : $status,
+            'is_direct_supervisor' => $isDirectSupervisor,
+        ];
     }
 
     /**

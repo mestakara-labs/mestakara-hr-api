@@ -486,6 +486,7 @@ Route::prefix('mobile')->group(function () {
         Route::get('/payslips/{period}/pdf', [MobilePayslipController::class, 'pdf']);
         Route::get('/work-group', [MobileOrganizationController::class, 'workGroup']);
         Route::get('/assignment-history', [MobileOrganizationController::class, 'assignmentHistory']);
+        Route::get('/organization', [MobileOrganizationController::class, 'organization']);
 
         // Persetujuan atasan (tahap 2)
         Route::get('/approvals', [MobileApprovalController::class, 'index']);

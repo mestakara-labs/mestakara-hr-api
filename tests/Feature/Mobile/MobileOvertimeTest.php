@@ -51,7 +51,7 @@ class MobileOvertimeTest extends TestCase
         $this->asep = $person('Asep Saepudin', 'Asisten Kebun', 3, EmploymentStatus::Permanent->value);
         $this->budi = $person('Budi Santoso', 'Mandor Kebun', 4, EmploymentStatus::Permanent->value);
         $this->dewi = $person('Dewi Lestari', 'Mandor Regu Petik', 6);
-        $this->rina = $person('Rina Marlina', 'Pemetik Teh', 6, 'PKWT');
+        $this->rina = $person('Rina Marlina', 'Pemetik Teh', 6, EmploymentStatus::Contract->value);
         $this->siti = $person('Siti Rahmawati', 'Pemetik Teh', 6);
         $this->linkSupervisor($this->budi, $this->asep);
         $this->linkSupervisor($this->dewi, $this->budi);
@@ -111,7 +111,7 @@ class MobileOvertimeTest extends TestCase
             ->assertJsonPath('data.items.0.is_self', true)
             ->assertJsonPath('data.items.0.initials', 'DL')
             ->assertJsonPath('data.items.1.name', 'Rina Marlina')
-            ->assertJsonPath('data.items.1.employment_status', 'PKWT')
+            ->assertJsonPath('data.items.1.employment_status', 'Karyawan PKWT')
             ->assertJsonPath('data.items.1.conflict.reason', 'already_submitted')
             ->assertJsonPath('data.items.1.conflict.submitted_by.name', 'Budi Santoso')
             ->assertJsonPath('data.items.1.conflict.submitted_by.position_title', 'Mandor Kebun')
@@ -226,5 +226,29 @@ class MobileOvertimeTest extends TestCase
             ->assertJsonPath('data.items.0.submitted_by.position_title', 'Mandor Regu Petik');
         // Hanya bawahan langsung: Asep tidak melihat usulan Dewi.
         $this->as($this->asep)->getJson('/api/v1/mobile/overtimes/subordinate-proposals?month=2026-11')->assertJsonPath('data.summary.proposal_count', 0);
+    }
+
+    public function test_organization_chart_climbs_to_top_of_sub_unit_with_direct_subordinates(): void
+    {
+        // Atasan Asep di sub unit lain tidak ikut.
+        $regional = $this->employeeWithAssignment(SubUnit::factory()->create(), EmploymentStatus::Permanent->value, ['name' => 'Kepala Regional']);
+        $this->linkSupervisor($this->asep, $regional);
+
+        $this->as($this->dewi)->getJson('/api/v1/mobile/organization')
+            ->assertOk()
+            ->assertJsonPath('data.sub_unit_name', 'Kebun Kertamanah')
+            ->assertJsonCount(2, 'data.supervisors')
+            ->assertJsonPath('data.supervisors.0.name', 'Asep Saepudin')
+            ->assertJsonPath('data.supervisors.0.badge', 'Tetap')
+            ->assertJsonPath('data.supervisors.0.is_direct_supervisor', false)
+            ->assertJsonPath('data.supervisors.1.name', 'Budi Santoso')
+            ->assertJsonPath('data.supervisors.1.is_direct_supervisor', true)
+            ->assertJsonPath('data.me.name', 'Dewi Lestari')
+            ->assertJsonPath('data.me.badge', 'BRM-6')
+            ->assertJsonPath('data.direct_subordinate_count', 2)
+            ->assertJsonPath('data.subordinates.0.name', 'Rina Marlina')
+            ->assertJsonPath('data.subordinates.0.badge', 'PKWT')
+            ->assertJsonPath('data.subordinates.1.badge', 'Casual');
+        $this->as($this->budi)->getJson('/api/v1/mobile/organization')->assertJsonPath('data.direct_subordinate_count', 1);
     }
 }

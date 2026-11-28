@@ -185,6 +185,8 @@ class OvertimeRecap
                     'name' => $group->first()['identity']['sub_unit']['name'] ?? null,
                     'cost' => $group->sum(fn (array $row) => (int) $row['cost']),
                     'minutes' => $group->sum('approved_minutes'),
+                    'employees_count' => $group->pluck('employee_id')->unique()->count(),
+                    'overtime_count' => $group->count(),
                 ])
                 ->sortByDesc('cost')
                 ->values()

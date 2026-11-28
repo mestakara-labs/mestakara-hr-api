@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\Hash;
  */
 class MobileAuthService
 {
-    public const DEVICE_BOUND_MESSAGE = 'Satu akun hanya untuk satu HP. Untuk pindah HP, minta Admin SDM melepas ikatan HP lama.';
+    public const DEVICE_BOUND_MESSAGE = 'Satu akun hanya untuk satu HP. Untuk pindah HP, minta Superadmin melepas ikatan HP lama.';
 
     public function __construct(private MobileTokenService $tokens) {}
 
@@ -37,10 +37,10 @@ class MobileAuthService
             throw new MobileException(422, 'Pengenal akun atau kata sandi salah.', 'invalid_credentials');
         }
         if (! $user->is_active) {
-            throw new MobileException(403, 'Akun ini sudah dinonaktifkan. Hubungi Admin SDM.', 'account_inactive');
+            throw new MobileException(403, 'Akun ini sudah dinonaktifkan. Hubungi Superadmin.', 'account_inactive');
         }
         if ($user->employee_id === null) {
-            throw new MobileException(403, 'Akun ini belum terhubung ke data karyawan. Hubungi Admin SDM.', 'no_employee');
+            throw new MobileException(403, 'Akun ini belum terhubung ke data karyawan. Hubungi Superadmin.', 'no_employee');
         }
 
         return DB::transaction(function () use ($user, $input) {

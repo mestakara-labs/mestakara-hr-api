@@ -667,6 +667,10 @@ class AttendanceRecords
     {
         return [
             'employees' => $employees,
+            'present' => $tally['present'],
+            'permit' => $tally['permit'],
+            'sick' => $tally['sick'],
+            'leave' => $tally['leave'],
             'attendance_rate' => $tally['attendance_rate'],
             'punctuality_rate' => $tally['punctuality_rate'],
             'late' => $tally['late'],

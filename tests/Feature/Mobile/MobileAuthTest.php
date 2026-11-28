@@ -66,6 +66,8 @@ class MobileAuthTest extends TestCase
                 'can_approve' => false,
                 'can_self_service' => true,
                 'can_submit_overtime' => true,
+                'is_superadmin' => false,
+                'is_sub_unit_admin' => false,
             ]);
 
         $this->assertSame(1, UserDevice::query()->count());
@@ -185,6 +187,8 @@ class MobileAuthTest extends TestCase
                 'can_approve' => true,
                 'can_self_service' => false,
                 'can_submit_overtime' => true,
+                'is_superadmin' => false,
+                'is_sub_unit_admin' => false,
             ]);
     }
 

@@ -171,6 +171,10 @@ class ManualAttendanceService
                     'location_mode' => $common['location_mode'],
                     'attendance_location_id' => $common['location_mode'] === 'work_location' ? $common['location_id'] : null,
                     'field_duty_place' => $common['location_mode'] === 'field_duty' ? $common['field_duty_place'] : null,
+                    // Absen oleh admin dari aplikasi: posisi GPS HP admin.
+                    'latitude' => $common['latitude'] ?? null,
+                    'longitude' => $common['longitude'] ?? null,
+                    'accuracy_m' => $common['accuracy_m'] ?? null,
                     'reason' => $common['reason'],
                     'note' => $common['note'],
                     'attachment_file_id' => $attachmentFile?->id,

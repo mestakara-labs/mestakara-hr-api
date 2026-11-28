@@ -243,6 +243,40 @@ class SelfServiceRequestController extends Controller
         return ApiResponse::success($this->presenter->webDetail($rejected->refresh(), $request->user()), 'Pengajuan ditolak.');
     }
 
+    /**
+     * Tolak massal
+     *
+     * Alasan yang sama untuk semua. Hasil: { rejected: [id], failed: [{ id, message }] }.
+     */
+    public function rejectBulk(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['string'],
+            'reason_code' => ['required', Rule::in(self::REJECT_REASONS)],
+            'reason' => ['required', 'string', 'max:1000'],
+            'note_for_employee' => ['nullable', 'string', 'max:1000'],
+        ], ['reason.required' => 'Alasan penolakan wajib diisi']);
+        $rejected = [];
+        $failed = [];
+        foreach (array_values(array_unique($input['ids'])) as $id) {
+            $item = SelfServiceRequest::query()->where('type', '!=', SelfServiceType::Overtime->value)->find($id);
+            if ($item === null) {
+                $failed[] = ['id' => $id, 'message' => 'Pengajuan tidak ditemukan'];
+
+                continue;
+            }
+            try {
+                $this->service->reject($item, $input['reason_code'], $input['reason'], $input['note_for_employee'] ?? null);
+                $rejected[] = $id;
+            } catch (ValidationException $exception) {
+                $failed[] = ['id' => $id, 'message' => (string) collect($exception->errors())->flatten()->first()];
+            }
+        }
+
+        return ApiResponse::success(['rejected' => $rejected, 'failed' => $failed], count($rejected).' pengajuan ditolak.');
+    }
+
     /** @return list<string|int|float|null> */
     private function exportRow(SelfServiceRequest $item): array
     {

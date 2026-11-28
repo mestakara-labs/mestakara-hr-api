@@ -37,6 +37,7 @@ use App\Http\Controllers\Api\V1\Employee\EmployeeFileController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeHistoryController;
 use App\Http\Controllers\Api\V1\Employee\EmployeeStatusHistoryController;
 use App\Http\Controllers\Api\V1\Location\AttendanceLocationController;
+use App\Http\Controllers\Api\V1\Mobile\MobileAdminController;
 use App\Http\Controllers\Api\V1\Mobile\MobileApprovalController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAttendanceController;
 use App\Http\Controllers\Api\V1\Mobile\MobileAuthController;
@@ -401,6 +402,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/leave-requests/summary', [SelfServiceRequestController::class, 'summary']);
         Route::get('/leave-requests/export', [SelfServiceRequestController::class, 'export']);
         Route::post('/leave-requests/verify-bulk', [SelfServiceRequestController::class, 'verifyBulk']);
+        Route::post('/leave-requests/reject-bulk', [SelfServiceRequestController::class, 'rejectBulk']);
         Route::get('/leave-requests/{selfServiceRequest}', [SelfServiceRequestController::class, 'show']);
         Route::get('/leave-requests/{selfServiceRequest}/attachments/{file}', [SelfServiceRequestController::class, 'attachment']);
         Route::post('/leave-requests/{selfServiceRequest}/verify', [SelfServiceRequestController::class, 'verify']);
@@ -494,5 +496,55 @@ Route::prefix('mobile')->group(function () {
         Route::get('/approvals/{id}', [MobileApprovalController::class, 'show']);
         Route::post('/approvals/{id}/decision', [MobileApprovalController::class, 'decide']);
         Route::get('/approvals/{id}/attachments/{file}', [MobileApprovalController::class, 'attachment']);
+
+        // --- Panel Admin Sub Unit & Superadmin (akun berperan web di aplikasi, desain mobile 28 Nov 2026) ----------
+        // Hak akses = ability peran (sama dengan web); sebagian besar memakai controller web yang sama (bentuk respons
+        // web { success, message, data }). Lihat MobileAdminController.
+        Route::prefix('admin')->group(function () {
+            Route::get('/overview', [MobileAdminController::class, 'overview'])->middleware('can:rekap-hadir.lihat');
+            Route::middleware('can:absen-manual.kelola')->group(function () {
+                Route::get('/clock-candidates', [MobileAdminController::class, 'clockCandidates']);
+                Route::post('/clock', [MobileAdminController::class, 'clock']);
+            });
+            Route::middleware('can:rekap-hadir.lihat')->group(function () {
+                Route::get('/attendance-records', [AttendanceRecordController::class, 'index']);
+                Route::get('/attendance-records/summary', [AttendanceRecordController::class, 'summary']);
+                Route::get('/attendance-records/export', [AttendanceRecordController::class, 'export']);
+            });
+            Route::middleware(['can:rekap-hadir.lihat', 'sub-unit'])->group(function () {
+                Route::get('/employees/{employee}/attendance-calendar', [EmployeeHistoryController::class, 'calendar']);
+                Route::get('/employees/{employee}/attendance-records', [EmployeeHistoryController::class, 'records']);
+                Route::get('/employees/{employee}/attendance-records/{date}', [EmployeeHistoryController::class, 'day']);
+            });
+            Route::middleware('can:pengajuan.verifikasi')->group(function () {
+                Route::get('/leave-requests', [SelfServiceRequestController::class, 'index']);
+                Route::get('/leave-requests/summary', [SelfServiceRequestController::class, 'summary']);
+                Route::post('/leave-requests/verify-bulk', [SelfServiceRequestController::class, 'verifyBulk']);
+                Route::post('/leave-requests/reject-bulk', [SelfServiceRequestController::class, 'rejectBulk']);
+                Route::get('/leave-requests/{selfServiceRequest}', [SelfServiceRequestController::class, 'show']);
+                Route::get('/leave-requests/{selfServiceRequest}/attachments/{file}', [SelfServiceRequestController::class, 'attachment']);
+                Route::post('/leave-requests/{selfServiceRequest}/verify', [SelfServiceRequestController::class, 'verify']);
+                Route::post('/leave-requests/{selfServiceRequest}/reject', [SelfServiceRequestController::class, 'reject']);
+            });
+            Route::middleware('can:lembur.approval')->group(function () {
+                Route::get('/overtime-requests', [OvertimeRequestController::class, 'index']);
+                Route::get('/overtime-requests/summary', [OvertimeRequestController::class, 'summary']);
+                Route::post('/overtime-requests/approve-bulk', [OvertimeRequestController::class, 'approveBulk']);
+                Route::post('/overtime-requests/reject-bulk', [OvertimeRequestController::class, 'rejectBulk']);
+                Route::get('/overtime-requests/{selfServiceRequest}', [OvertimeRequestController::class, 'show']);
+                Route::post('/overtime-requests/{selfServiceRequest}/calculate', [OvertimeRequestController::class, 'calculate']);
+                Route::post('/overtime-requests/{selfServiceRequest}/approve', [OvertimeRequestController::class, 'approve']);
+                Route::post('/overtime-requests/{selfServiceRequest}/reject', [OvertimeRequestController::class, 'reject']);
+            });
+            Route::middleware('can:lembur.rekap')->group(function () {
+                Route::get('/overtime-recap', [OvertimeRecapController::class, 'index']);
+                Route::get('/overtime-recap/summary', [OvertimeRecapController::class, 'summary']);
+                Route::get('/overtime-recap/export', [OvertimeRecapController::class, 'export']);
+            });
+            Route::middleware('can:upah.kelola')->group(function () {
+                Route::get('/payroll-recap', [MobileAdminController::class, 'payrollRecap']);
+                Route::get('/payroll-recap/pdf', [MobileAdminController::class, 'payrollPdf']);
+            });
+        });
     });
 });

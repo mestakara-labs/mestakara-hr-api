@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'employee_id', 'date', 'mode', 'work_group_id', 'clock_type', 'clock_in', 'clock_out', 'location_mode',
-    'attendance_location_id', 'field_duty_place', 'reason', 'note', 'attachment_file_id', 'created_by',
+    'attendance_location_id', 'field_duty_place', 'latitude', 'longitude', 'accuracy_m', 'reason', 'note', 'attachment_file_id', 'created_by',
     'cancelled_at', 'cancelled_by', 'cancel_reason',
 ])]
 class ManualAttendance extends Model
@@ -28,6 +28,9 @@ class ManualAttendance extends Model
         return [
             'date' => 'date',
             'cancelled_at' => 'datetime',
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'accuracy_m' => 'integer',
         ];
     }
 

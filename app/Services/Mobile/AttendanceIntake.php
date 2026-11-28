@@ -364,7 +364,7 @@ class AttendanceIntake
     public function resultOf(AttendanceEvent $event): array
     {
         if ($event->status === AttendanceEvent::STATUS_REJECTED) {
-            return $this->rejected($event->id, (string) $event->reject_code, 'Ditolak: periode dikunci. Hubungi Admin SDM untuk koreksi manual.');
+            return $this->rejected($event->id, (string) $event->reject_code, 'Ditolak: periode dikunci. Hubungi Superadmin untuk koreksi manual.');
         }
 
         $event->loadMissing(['location', 'review']);

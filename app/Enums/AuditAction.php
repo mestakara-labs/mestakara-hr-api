@@ -21,6 +21,9 @@ enum AuditAction: string
     case Rejected = 'ditolak';
     /** Absen manual dibatalkan. */
     case Cancelled = 'dibatalkan';
+    /** Data rahasia dibuka / diunduh (Rekap Upah di aplikasi). */
+    case Viewed = 'dilihat';
+    case Downloaded = 'diunduh';
 
     /** @return list<string> */
     public static function values(): array

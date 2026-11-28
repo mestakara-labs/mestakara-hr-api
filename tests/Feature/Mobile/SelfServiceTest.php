@@ -210,13 +210,14 @@ class SelfServiceTest extends TestCase
             ->assertStatus(422);
 
         $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '15:00', 'end_time' => '17:00', 'description' => 'Panen'])
-            ->assertStatus(422)->assertJsonPath('code', 'overlap_shift');
+            ->assertStatus(422)->assertJsonPath('code', 'overtime_conflict')->assertJsonPath('data.conflicts.0.reason', 'overlap_shift');
 
         $id = $this->asMobile($this->sitiAccount)->postJson('/api/v1/mobile/overtimes', ['date' => '2026-11-04', 'start_time' => '16:00', 'end_time' => '18:00', 'description' => 'Angkut hasil petik'])
             ->assertCreated()
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.hours', 2)
-            ->json('data.id');
+            ->assertJsonPath('data.for_label', 'Saya')
+            ->json('data.employees.0.request_id');
 
         $this->asMobile($this->dewiAccount)->postJson("/api/v1/mobile/approvals/{$id}/decision", ['decision' => 'approve'])->assertOk();
         $this->asAdmin()->getJson("/api/v1/leave-requests/{$id}")
@@ -233,6 +234,9 @@ class SelfServiceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.items.0.status', 'approved')
             ->assertJsonPath('data.items.0.source', 'mobile')
+            ->assertJsonPath('data.items.0.employees.0.approved_start_time', '16:00')
+            ->assertJsonPath('data.items.0.employees.0.approved_hours', 2)
+            ->assertJsonCount(1, 'data.items')
             ->assertJsonPath('data.summary.approved_hours', 2);
     }
 

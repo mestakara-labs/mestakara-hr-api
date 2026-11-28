@@ -28,7 +28,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  *   GET  /overtime-requests/export             Excel 26 kolom, saringan & urutan sama dengan daftar
  *   GET  /overtime-requests/{id}               item + calculation + timeline + adjustment
  *   POST /overtime-requests/{id}/calculate     { start, end } → hitung tanpa menyimpan
- *   POST /overtime-requests/{id}/approve       { start?, end?, adjustment_reason?, note_for_employee? }
+ *   POST /overtime-requests/{id}/approve       { start?, end?, description?, adjustment_reason?, note_for_employee? }
  *                                              jam berbeda dari diajukan = penyesuaian (butuh lembur.sesuaikan)
  *   POST /overtime-requests/{id}/reject        { reason_code, reason, note_for_employee? }
  *   POST /overtime-requests/approve-bulk       { ids: [] } disetujui sesuai jam diajukan
@@ -139,7 +139,7 @@ class OvertimeRequestController extends Controller
     /**
      * Setujui lembur
      *
-     * Tanpa start/end = sesuai jam diajukan. Jam berbeda = penyesuaian: butuh lembur.sesuaikan (403) dan alasan.
+     * Tanpa start/end = sesuai jam diajukan. Jam / uraian (description) berbeda = penyesuaian: butuh lembur.sesuaikan (403) dan alasan.
      * 422: bukan pending_hr, periode dikunci, selesai melewati absen pulang, atau melewati batas jam per hari / minggu.
      */
     public function approve(Request $request, SelfServiceRequest $selfServiceRequest): JsonResponse
@@ -148,17 +148,19 @@ class OvertimeRequestController extends Controller
         $input = $request->validate([
             'start' => ['nullable', 'date_format:H:i', 'required_with:end'],
             'end' => ['nullable', 'date_format:H:i', 'required_with:start'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'adjustment_reason' => ['nullable', 'string', 'max:1000'],
             'note_for_employee' => ['nullable', 'string', 'max:1000'],
         ]);
         $requestedStart = OvertimeApprovalService::time($selfServiceRequest->start_time);
         $requestedEnd = OvertimeApprovalService::time($selfServiceRequest->end_time);
-        $adjusting = isset($input['start']) && ($input['start'] !== $requestedStart || $input['end'] !== $requestedEnd);
+        $adjusting = (isset($input['start']) && ($input['start'] !== $requestedStart || $input['end'] !== $requestedEnd))
+            || (filled($input['description'] ?? null) && trim($input['description']) !== trim((string) $selfServiceRequest->reason));
         abort_if($adjusting && ! $request->user()->hasAbility(Ability::OvertimeAdjust), 403, 'Anda tidak memiliki akses untuk menyesuaikan jam lembur.');
 
         $approved = $this->approvals->approve(
             $selfServiceRequest, $input['start'] ?? null, $input['end'] ?? null,
-            $input['adjustment_reason'] ?? null, $input['note_for_employee'] ?? null, $request->user(),
+            $input['adjustment_reason'] ?? null, $input['note_for_employee'] ?? null, $request->user(), $input['description'] ?? null,
         );
 
         return ApiResponse::success($this->approvals->detail($approved->refresh(), $this->withPay($request)), 'Lembur disetujui.');

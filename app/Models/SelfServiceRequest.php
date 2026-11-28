@@ -16,12 +16,12 @@ use Illuminate\Support\Carbon;
  * Perubahan oleh Admin SDM (verifikasi / tolak) dicatat manual di log audit (entitas "pengajuan").
  */
 #[Fillable([
-    'number', 'type', 'employee_id', 'user_id', 'leave_type_id', 'start_date', 'end_date', 'all_day', 'start_time', 'end_time',
+    'number', 'batch_id', 'type', 'employee_id', 'user_id', 'submitted_by_employee_id', 'leave_type_id', 'start_date', 'end_date', 'all_day', 'start_time', 'end_time',
     'duration_days', 'duration_hours', 'reason', 'substitute_employee_id', 'phone', 'attendance_event_id', 'clock_out_event_id',
     'details', 'status', 'submitted_at', 'supervisor_decision', 'supervisor_decided_by', 'supervisor_decided_at',
     'supervisor_reason', 'supervisor_note', 'supervisor_reminded_at', 'hr_decided_by', 'hr_decided_at', 'hr_note',
     'reject_reason_code', 'reject_reason', 'note_for_employee', 'cancelled_at', 'overtime_entry_id',
-    'approved_start_time', 'approved_end_time', 'approved_minutes', 'requested_cost', 'approved_cost', 'hourly_rate',
+    'approved_start_time', 'approved_end_time', 'approved_minutes', 'approved_description', 'requested_cost', 'approved_cost', 'hourly_rate',
     'adjustment_reason', 'adjusted_by', 'adjusted_at',
 ])]
 class SelfServiceRequest extends Model
@@ -71,6 +71,18 @@ class SelfServiceRequest extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Karyawan yang mengajukan (lembur kolektif: Mandor yang mengajukan untuk bawahannya; selain itu = employee). */
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'submitted_by_employee_id');
+    }
+
+    /** Id karyawan pengaju: submitted_by_employee_id, atau karyawan itu sendiri untuk data lama. */
+    public function submitterId(): string
+    {
+        return $this->submitted_by_employee_id ?? $this->employee_id;
     }
 
     public function leaveType(): BelongsTo

@@ -35,7 +35,7 @@ class OvertimeApprovalService
 {
     public const REJECT_REASONS = ['not_needed', 'no_clock_out', 'too_late', 'other'];
 
-    public const RELATIONS = ['employee.wageSchemes', 'supervisorDecider.employee', 'hrDecider', 'adjuster.employee'];
+    public const RELATIONS = ['employee.wageSchemes', 'submitter.assignments.position', 'supervisorDecider.employee', 'hrDecider', 'adjuster.employee'];
 
     public const SORTS = ['employee', 'date', 'approved_cost', 'submitted_at'];
 
@@ -149,6 +149,15 @@ class OvertimeApprovalService
             'approved_cost' => $pay($approvedCost),
             'cost_difference' => $pay($approvedCost === null || $requestedCost === null ? null : $approvedCost - $requestedCost),
             'reason' => $request->reason,
+            // Uraian disetujui (null = sama dengan reason).
+            'approved_description' => $request->approved_description,
+            // Lembur kolektif dari aplikasi: kiriman & Mandor pengaju (data lama: karyawan itu sendiri).
+            'batch_id' => $request->batch_id ?? $request->id,
+            'submitted_by' => ($submitter = $request->submitter ?? $request->employee) === null ? null : [
+                'id' => $submitter->id,
+                'name' => $submitter->name,
+                'position_title' => $submitter->mainAssignment($request->start_date)?->position?->title,
+            ],
             'supervisor' => $this->presenter->supervisorOf($request),
             'status' => $request->status->value,
             'is_adjusted' => $request->adjusted_at !== null,
@@ -205,16 +214,19 @@ class OvertimeApprovalService
     }
 
     /**
-     * Setujui (apa adanya, atau disesuaikan bila jam berbeda dari diajukan; izin lembur.sesuaikan diperiksa controller).
+     * Setujui (apa adanya, atau disesuaikan bila jam / uraian berbeda dari diajukan; izin lembur.sesuaikan diperiksa
+     * controller). Uraian semula tetap di reason; uraian disetujui di approved_description.
      */
-    public function approve(SelfServiceRequest $request, ?string $start, ?string $end, ?string $adjustmentReason, ?string $noteForEmployee, User $user): SelfServiceRequest
+    public function approve(SelfServiceRequest $request, ?string $start, ?string $end, ?string $adjustmentReason, ?string $noteForEmployee, User $user, ?string $description = null): SelfServiceRequest
     {
         $cost = OvertimeCost::make();
         $requestedStart = self::time($request->start_time);
         $requestedEnd = self::time($request->end_time);
         $start ??= $requestedStart;
         $end ??= $requestedEnd;
-        $adjusted = $start !== $requestedStart || $end !== $requestedEnd;
+        $description = blank($description) ? null : trim($description);
+        $descriptionChanged = $description !== null && $description !== trim((string) $request->reason);
+        $adjusted = $start !== $requestedStart || $end !== $requestedEnd || $descriptionChanged;
         if ($adjusted && blank($adjustmentReason)) {
             throw ValidationException::withMessages(['adjustment_reason' => 'Alasan penyesuaian wajib diisi']);
         }
@@ -231,6 +243,7 @@ class OvertimeApprovalService
             'approved_start_time' => $start,
             'approved_end_time' => $approvedEnd,
             'approved_minutes' => $minutes,
+            'approved_description' => $descriptionChanged ? $description : null,
             'hourly_rate' => $cost->hourlyRate($baseSalary),
             'requested_cost' => $cost->cost($baseSalary, $requestedMinutes),
             'approved_cost' => $cost->cost($baseSalary, $minutes),
@@ -243,6 +256,7 @@ class OvertimeApprovalService
             AuditLogger::change('status', $before->value, SelfServiceStatus::Approved->value),
             AuditLogger::change('jam', "{$requestedStart}–{$requestedEnd}", "{$start}–{$approvedEnd}"),
             AuditLogger::change('durasi (menit)', $requestedMinutes, $minutes),
+            $descriptionChanged ? AuditLogger::change('uraian', $request->reason, $description) : null,
             $adjusted ? AuditLogger::change('alasan penyesuaian', null, $adjustmentReason) : null,
         ])));
 

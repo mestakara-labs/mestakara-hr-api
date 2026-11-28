@@ -28,7 +28,7 @@ use Illuminate\Support\Carbon;
  */
 class SelfServicePresenter
 {
-    public const RELATIONS = ['employee', 'leaveType', 'substitute', 'supervisorDecider.employee', 'hrDecider', 'files', 'clockInEvent', 'clockOutEvent'];
+    public const RELATIONS = ['employee', 'submitter', 'leaveType', 'substitute', 'supervisorDecider.employee', 'hrDecider', 'files', 'clockInEvent', 'clockOutEvent'];
 
     public function __construct(
         private EmployeeContext $context,
@@ -68,6 +68,29 @@ class SelfServicePresenter
             'reject_reason' => $request->status === SelfServiceStatus::Rejected ? ($request->reject_reason ?? $request->supervisor_reason) : null,
             'note_for_employee' => $request->note_for_employee,
             'field_duty' => $request->type === SelfServiceType::FieldDuty ? $request->details : null,
+            // Lembur (desain mobile 28 Nov): kiriman, pengaju, dan jam/uraian yang disetujui Superadmin.
+            'overtime' => $request->type === SelfServiceType::Overtime ? self::overtime($request) : null,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function overtime(SelfServiceRequest $request): array
+    {
+        $approved = $request->status === SelfServiceStatus::Approved;
+        $minutes = $approved ? ($request->approved_minutes ?? (int) round($request->duration_hours * 60)) : null;
+        $submitter = $request->submitter ?? $request->employee;
+
+        return [
+            'batch_id' => $request->batch_id ?? $request->id,
+            'batch_size' => $request->batch_id === null ? 1 : SelfServiceRequest::query()->where('batch_id', $request->batch_id)->where('status', '!=', SelfServiceStatus::Cancelled->value)->count(),
+            'submitted_by' => ['employee_id' => $submitter->id, 'name' => $submitter->name],
+            'type' => OvertimeBatchPresenter::typeLabel($request->details['overtime_type'] ?? null),
+            'approved_start_time' => $approved ? self::time($request->approved_start_time ?? $request->start_time) : null,
+            'approved_end_time' => $approved ? self::time($request->approved_end_time ?? $request->end_time) : null,
+            'approved_minutes' => $minutes,
+            'approved_description' => $approved ? ($request->approved_description ?? $request->reason) : null,
+            'is_adjusted' => $request->adjusted_at !== null,
+            'adjustment_reason' => $request->adjustment_reason,
         ];
     }
 

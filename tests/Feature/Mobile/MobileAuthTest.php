@@ -65,6 +65,7 @@ class MobileAuthTest extends TestCase
                 'can_clock_for_subordinates' => false,
                 'can_approve' => false,
                 'can_self_service' => true,
+                'can_submit_overtime' => true,
             ]);
 
         $this->assertSame(1, UserDevice::query()->count());
@@ -183,6 +184,7 @@ class MobileAuthTest extends TestCase
                 'can_clock_for_subordinates' => true,
                 'can_approve' => true,
                 'can_self_service' => false,
+                'can_submit_overtime' => true,
             ]);
     }
 

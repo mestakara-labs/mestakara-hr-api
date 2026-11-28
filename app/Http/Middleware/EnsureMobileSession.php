@@ -35,16 +35,16 @@ class EnsureMobileSession
             throw new MobileException(401, 'Sesi tidak berlaku. Silakan login di aplikasi.', 'token_invalid');
         }
         if (! $user->is_active) {
-            throw new MobileException(403, 'Akun ini sudah dinonaktifkan. Hubungi Admin SDM.', 'account_inactive');
+            throw new MobileException(403, 'Akun ini sudah dinonaktifkan. Hubungi Superadmin.', 'account_inactive');
         }
         if ($user->employee_id === null) {
-            throw new MobileException(403, 'Akun ini belum terhubung ke data karyawan. Hubungi Admin SDM.', 'no_employee');
+            throw new MobileException(403, 'Akun ini belum terhubung ke data karyawan. Hubungi Superadmin.', 'no_employee');
         }
 
         $device = UserDevice::query()->find($this->tokens->deviceIdOfToken($token));
         if ($device === null || $device->unbound_at !== null) {
             $token->delete();
-            throw new MobileException(401, 'Ikatan HP sudah dilepas Admin SDM. Silakan login kembali.', 'device_unbound');
+            throw new MobileException(401, 'Ikatan HP sudah dilepas Superadmin. Silakan login kembali.', 'device_unbound');
         }
 
         $this->recordDeviceActivity($request, $device);

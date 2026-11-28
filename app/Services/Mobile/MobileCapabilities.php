@@ -16,15 +16,21 @@ use Illuminate\Support\Carbon;
  *   clock_subordinates  punya bawahan aktif berstatus Casual lewat relasi jabatan (seluruh keturunan, semua status atasan)
  *   approve             punya bawahan aktif lewat relasi jabatan (tahap 2: persetujuan pengajuan)
  *   self_service        status kepegawaian termasuk Aturan Pengajuan (bawaan: Karyawan Casual)
+ *   submit_overtime     jabatan utama Mandor (judul memuat "Mandor") atau BRM-5 ke atas (brm_level ≤ 5), semua status
+ *                       kepegawaian (keputusan pemilik 28 Nov 2026). Hanya mereka yang bisa mengajukan lembur, untuk diri
+ *                       sendiri dan bawahannya.
  */
 class MobileCapabilities
 {
+    /** BRM terendah yang masih boleh mengajukan lembur (1 Manager … 6 Pelaksana). */
+    public const OVERTIME_MAX_BRM_LEVEL = 5;
+
     private ?SelfServiceSetting $settings = null;
 
     public function __construct(private SupervisorTree $tree) {}
 
     /**
-     * @return array{clock_self: bool, clock_subordinates: bool, subordinate_count: int, approve: bool, self_service: bool}
+     * @return array{clock_self: bool, clock_subordinates: bool, subordinate_count: int, approve: bool, self_service: bool, submit_overtime: bool}
      */
     public function of(Employee $employee, ?Carbon $date = null): array
     {
@@ -39,7 +45,20 @@ class MobileCapabilities
             'subordinate_count' => $casualCount,
             'approve' => $subordinates !== [],
             'self_service' => $active && ($this->settings ??= SelfServiceSetting::current())->allowsEmploymentStatus($employee->employment_status),
+            'submit_overtime' => $active && self::canSubmitOvertime($employee, $date),
         ];
+    }
+
+    /** Jabatan utama pada tanggal itu Mandor atau BRM-5 ke atas (angka BRM kecil = jabatan tinggi). */
+    public static function canSubmitOvertime(Employee $employee, Carbon $date): bool
+    {
+        $employee->loadMissing('assignments.position');
+        $position = $employee->mainAssignment($date)?->position;
+        if ($position === null) {
+            return false;
+        }
+
+        return str_contains(mb_strtolower($position->title), 'mandor') || $position->brm_level <= self::OVERTIME_MAX_BRM_LEVEL;
     }
 
     /** Bentuk yang dikirim ke aplikasi (GET /mobile/me). */
@@ -52,6 +71,7 @@ class MobileCapabilities
             'can_clock_for_subordinates' => $capabilities['clock_subordinates'],
             'can_approve' => $capabilities['approve'],
             'can_self_service' => $capabilities['self_service'],
+            'can_submit_overtime' => $capabilities['submit_overtime'],
         ];
     }
 

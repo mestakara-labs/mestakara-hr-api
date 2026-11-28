@@ -477,6 +477,9 @@ Route::prefix('mobile')->group(function () {
         Route::post('/leave-requests/{id}/cancel', [MobileLeaveController::class, 'cancel']);
         Route::get('/leave-substitutes', [MobileLeaveController::class, 'substitutes']);
         Route::get('/overtimes', [MobileOvertimeController::class, 'index']);
+        Route::get('/overtimes/subordinate-proposals', [MobileOvertimeController::class, 'subordinateProposals']);
+        Route::get('/overtimes/candidates', [MobileOvertimeController::class, 'candidates']);
+        Route::get('/overtimes/batches/{batchId}', [MobileOvertimeController::class, 'batch']);
         Route::post('/overtimes', [MobileOvertimeController::class, 'store']);
         Route::get('/payslips', [MobilePayslipController::class, 'index']);
         Route::get('/payslips/{period}', [MobilePayslipController::class, 'show']);
@@ -486,6 +489,7 @@ Route::prefix('mobile')->group(function () {
 
         // Persetujuan atasan (tahap 2)
         Route::get('/approvals', [MobileApprovalController::class, 'index']);
+        Route::post('/approvals/decide-bulk', [MobileApprovalController::class, 'decideBulk']);
         Route::get('/approvals/{id}', [MobileApprovalController::class, 'show']);
         Route::post('/approvals/{id}/decision', [MobileApprovalController::class, 'decide']);
         Route::get('/approvals/{id}/attachments/{file}', [MobileApprovalController::class, 'attachment']);

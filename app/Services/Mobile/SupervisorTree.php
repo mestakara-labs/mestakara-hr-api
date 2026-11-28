@@ -67,6 +67,38 @@ class SupervisorTree
     }
 
     /**
+     * Bawahan LANGSUNG (level aktif terdekat; penugasan perantara yang berakhir dilewati) pada tanggal itu.
+     *
+     * @return list<string> id karyawan
+     */
+    public function directSubordinateIdsOf(string $employeeId, Carbon|string $date): array
+    {
+        $day = $this->day($date);
+        $queue = $this->activeAssignmentIdsOf($employeeId, $day);
+        $visited = array_fill_keys($queue, true);
+        $result = [];
+
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            foreach ($this->children[$current] ?? [] as $child) {
+                if (isset($visited[$child])) {
+                    continue;
+                }
+                $visited[$child] = true;
+                $assignment = $this->assignments[$child];
+                if ($this->isActive($assignment, $day)) {
+                    $result[$assignment['employee_id']] = true;
+                } elseif ($assignment['end'] !== null && $assignment['end'] < $day) {
+                    $queue[] = $child;
+                }
+            }
+        }
+        unset($result[$employeeId]);
+
+        return array_keys($result);
+    }
+
+    /**
      * Semua atasan (seluruh leluhur) karyawan ini pada tanggal itu = yang boleh mengabsenkan / menyetujui.
      *
      * @return list<string> id karyawan

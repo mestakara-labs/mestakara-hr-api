@@ -27,6 +27,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   GET  /mobile/approvals?status=pending|approved|rejected|all     { summary, items }
  *   GET  /mobile/approvals/{id}                                     item + team_availability, team_note, leave_accumulation
  *   POST /mobile/approvals/{id}/decision    { decision: approve|reject, reason, note }
+ *   POST /mobile/approvals/decide-bulk      { ids: [], decision, reason, note } → { decided, failed }
+ *
+ * Lembur: yang memutuskan atasan LANGSUNG pengaju (Mandor yang mengajukan), bukan atasan karyawan lain.
  *   GET  /mobile/approvals/{id}/attachments/{file}                  lampiran
  */
 class MobileApprovalController extends Controller
@@ -81,7 +84,7 @@ class MobileApprovalController extends Controller
     /**
      * Setujui / tolak
      *
-     * Penolakan wajib alasan. Disetujui → diteruskan ke verifikasi Admin SDM di web.
+     * Penolakan wajib alasan. Disetujui → diteruskan ke Superadmin.
      */
     public function decide(Request $request, string $id, MobileCapabilities $capabilities): JsonResponse
     {
@@ -95,6 +98,40 @@ class MobileApprovalController extends Controller
         $decided = $this->service->decideAsSupervisor($user, $this->find($user, $id), $input['decision'], $input['reason'] ?? null, $input['note'] ?? null);
 
         return MobileResponse::ok($this->presenter->approval($decided->refresh(), true));
+    }
+
+    /**
+     * Setujui / tolak sekaligus
+     *
+     * Mis. semua baris satu kiriman lembur (request.overtime.batch_id). Yang gagal (sudah diputuskan, tidak ditemukan)
+     * dilaporkan per id; yang lain tetap diproses. Hasil: { decided: [id], failed: [{ id, code, message }] }.
+     */
+    public function decideBulk(Request $request, MobileCapabilities $capabilities): JsonResponse
+    {
+        $user = $this->approver($request, $capabilities);
+        $input = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['string'],
+            'decision' => ['required', 'in:approve,reject'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        if ($input['decision'] === 'reject' && trim((string) ($input['reason'] ?? '')) === '') {
+            throw new MobileException(422, 'Alasan penolakan wajib diisi.', 'validation_failed');
+        }
+
+        $decided = [];
+        $failed = [];
+        foreach (array_unique($input['ids']) as $id) {
+            try {
+                $this->service->decideAsSupervisor($user, $this->find($user, $id), $input['decision'], $input['reason'] ?? null, $input['note'] ?? null);
+                $decided[] = $id;
+            } catch (MobileException $exception) {
+                $failed[] = ['id' => $id, 'code' => $exception->errorCode, 'message' => $exception->getMessage()];
+            }
+        }
+
+        return MobileResponse::ok(['decided' => $decided, 'failed' => $failed]);
     }
 
     /**

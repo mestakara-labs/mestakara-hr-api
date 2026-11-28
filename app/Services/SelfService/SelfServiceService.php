@@ -17,7 +17,6 @@ use App\Models\AttendanceEventReview;
 use App\Models\Employee;
 use App\Models\LeaveType;
 use App\Models\MobileNotification;
-use App\Models\OvertimeSetting;
 use App\Models\PayrollPeriod;
 use App\Models\Schedule;
 use App\Models\SelfServiceRequest;
@@ -144,55 +143,6 @@ class SelfServiceService
         });
     }
 
-    /**
-     * Catat lembur (OT-03). Batas: paling lambat H+n (Aturan Pengajuan), kelipatan & batas jam per hari (Pengaturan Lembur).
-     *
-     * @param  array{date: string, start_time: string, end_time: string, description: string}  $input
-     */
-    public function submitOvertime(User $user, array $input): SelfServiceRequest
-    {
-        $settings = SelfServiceSetting::current();
-        $overtime = OvertimeSetting::current();
-        $employee = $user->employee;
-        $date = Carbon::parse($input['date']);
-        $today = LocalTime::today();
-
-        if ($date->greaterThan($today)) {
-            throw new MobileException(422, 'Lembur dicatat setelah dikerjakan.', 'validation_failed');
-        }
-        if ($date->lessThan($today->copy()->subDays($settings->overtime_record_max_days_after))) {
-            throw new MobileException(422, "Lembur dicatat paling lambat H+{$settings->overtime_record_max_days_after}.", 'too_late');
-        }
-        $minutes = OvertimeRules::minutes($input['start_time'], $input['end_time']);
-        if ($input['start_time'] === $input['end_time'] || $minutes <= 0) {
-            throw new MobileException(422, 'Jam selesai harus setelah jam mulai.', 'validation_failed');
-        }
-        if ($minutes % max($overtime->time_step_minutes, 1) !== 0) {
-            throw new MobileException(422, "Lembur dicatat dalam kelipatan {$overtime->time_step_minutes} menit.", 'validation_failed');
-        }
-        if ($minutes > $overtime->max_hours_per_day * 60) {
-            throw new MobileException(422, "Lembur maksimal {$overtime->max_hours_per_day} jam per hari.", 'validation_failed');
-        }
-        $this->ensureOutsideShift($employee, $date->toDateString(), $input['start_time'], $input['end_time']);
-        $minStart = $this->earliestOvertimeStart($employee, $date->toDateString(), $settings);
-        if ($minStart !== null && $input['start_time'] < $minStart) {
-            throw new MobileException(422, "Lembur hari itu paling cepat dimulai pukul {$minStart}.", 'validation_failed');
-        }
-        $this->ensureNoOvertimeOverlap($employee, $input);
-
-        return DB::transaction(fn () => $this->create($user, $employee, [
-            'type' => SelfServiceType::Overtime,
-            'start_date' => $date,
-            'end_date' => $date,
-            'all_day' => false,
-            'start_time' => $input['start_time'],
-            'end_time' => $input['end_time'],
-            'duration_hours' => round($minutes / 60, 2),
-            'reason' => trim($input['description']),
-            'details' => ['overtime_type' => OvertimeType::Regular->value],
-        ]));
-    }
-
     /** Absen masuk dinas luar → pengajuan dinas luar; absen pulang dinas luar dilekatkan ke pengajuan hari itu. */
     public function fieldDutyFromEvent(AttendanceEvent $event, Employee $employee): void
     {
@@ -234,7 +184,7 @@ class SelfServiceService
             throw new MobileException(404, 'Pengajuan tidak ditemukan.', 'not_found');
         }
         if ($rule === SelfServiceSetting::CANCEL_NEVER || $request->status !== SelfServiceStatus::PendingSupervisor || $request->type === SelfServiceType::FieldDuty) {
-            throw new MobileException(422, 'Pengajuan sudah diproses. Perubahan hanya lewat Admin SDM.', 'not_cancellable');
+            throw new MobileException(422, 'Pengajuan sudah diproses. Perubahan hanya lewat Superadmin.', 'not_cancellable');
         }
 
         $request->update(['status' => SelfServiceStatus::Cancelled, 'cancelled_at' => now()]);
@@ -246,12 +196,22 @@ class SelfServiceService
     // Atasan
     // ---------------------------------------------------------------------
 
-    /** Atasan (leluhur mana pun pada tanggal pengajuan) boleh memutuskan pengajuan ini? */
+    /**
+     * Akun ini boleh memutuskan pengajuan di tahap atasan?
+     *   izin / cuti / dinas luar : atasan (leluhur mana pun) karyawan pada tanggal pengajuan
+     *   lembur                   : atasan LANGSUNG pengaju (Mandor yang mengajukan; data lama = karyawan itu sendiri)
+     */
     public function isApprover(User $user, SelfServiceRequest $request): bool
     {
-        return $user->employee_id !== null
-            && $user->employee_id !== $request->employee_id
-            && $this->tree->isSupervisorOf($user->employee_id, $request->employee_id, $request->start_date);
+        if ($user->employee_id === null || $user->employee_id === $request->employee_id) {
+            return false;
+        }
+        if ($request->type === SelfServiceType::Overtime) {
+            return $user->employee_id !== $request->submitterId()
+                && in_array($user->employee_id, $this->tree->directSupervisorIdsOf($request->submitterId(), $request->start_date), true);
+        }
+
+        return $this->tree->isSupervisorOf($user->employee_id, $request->employee_id, $request->start_date);
     }
 
     public function decideAsSupervisor(User $user, SelfServiceRequest $request, string $decision, ?string $reason, ?string $note): SelfServiceRequest
@@ -282,6 +242,10 @@ class SelfServiceService
                 $this->closeFieldDuty($request, AttendanceReviewStatus::NeedsCorrection);
                 MobileNotification::toEmployee($request->employee, 'request_rejected', 'Pengajuan ditolak atasan',
                     "{$request->summary()} ditolak: {$reason}", ['request_id' => $request->id]);
+                if ($request->submitterId() !== $request->employee_id) {
+                    MobileNotification::toEmployee($request->submitter, 'request_rejected', 'Usulan lembur ditolak atasan',
+                        "{$request->employee->name}: {$request->summary()} ditolak: {$reason}", ['request_id' => $request->id]);
+                }
             }
 
             return $request;
@@ -337,7 +301,7 @@ class SelfServiceService
                 'date' => $request->start_date->toDateString(),
                 'start_time' => $start,
                 'end_time' => $end,
-                'description' => (string) $request->reason,
+                'description' => (string) ($approval['approved_description'] ?? $request->reason),
             ]);
             $entry->update(['source' => OvertimeSource::Mobile]);
 
@@ -354,6 +318,10 @@ class SelfServiceService
             MobileNotification::toEmployee($request->employee, 'request_approved', 'Lembur disetujui',
                 "Lembur {$date} disetujui {$start}–{$end}.".($noteForEmployee ? " Catatan: {$noteForEmployee}" : ''),
                 ['request_id' => $request->id]);
+            if ($request->submitterId() !== $request->employee_id) {
+                MobileNotification::toEmployee($request->submitter, 'request_approved', 'Usulan lembur disetujui',
+                    "Lembur {$request->employee->name} {$date} disetujui {$start}–{$end}.", ['request_id' => $request->id]);
+            }
 
             return $request;
         });
@@ -455,6 +423,7 @@ class SelfServiceService
             'number' => $this->nextNumber(),
             'employee_id' => $employee->id,
             'user_id' => $user?->id,
+            'submitted_by_employee_id' => $employee->id,
             'status' => SelfServiceStatus::PendingSupervisor,
             'submitted_at' => now(),
             ...$attributes,
@@ -465,8 +434,8 @@ class SelfServiceService
         return $request;
     }
 
-    /** Nomor pengajuan per bulan, mis. PGJ-2611-0007. */
-    private function nextNumber(): string
+    /** Nomor pengajuan per bulan, mis. PGJ-2611-0007. Dipanggil di dalam transaksi. */
+    public function nextNumber(): string
     {
         $prefix = 'PGJ-'.LocalTime::today()->format('ym').'-';
         $last = SelfServiceRequest::query()->where('number', 'like', $prefix.'%')->lockForUpdate()->max('number');
@@ -488,56 +457,6 @@ class SelfServiceService
         if ($overlap) {
             throw new MobileException(422, 'Sudah ada pengajuan izin/cuti pada tanggal itu.', 'overlap');
         }
-    }
-
-    /** @param  array{date: string, start_time: string, end_time: string}  $input */
-    private function ensureNoOvertimeOverlap(Employee $employee, array $input): void
-    {
-        $pending = SelfServiceRequest::query()
-            ->where('employee_id', $employee->id)
-            ->where('type', SelfServiceType::Overtime)
-            ->whereIn('status', [SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value])
-            ->whereDate('start_date', $input['date'])
-            ->get();
-        foreach ($pending as $other) {
-            if (OvertimeRules::overlaps($input, ['date' => $input['date'], 'start_time' => substr((string) $other->start_time, 0, 5), 'end_time' => substr((string) $other->end_time, 0, 5)])) {
-                throw new MobileException(422, 'Tumpang tindih dengan pengajuan lembur lain.', 'overlap');
-            }
-        }
-    }
-
-    /** Lembur tidak boleh tumpang tindih dengan shift terjadwal hari itu (lembur = di luar jam kerja). */
-    private function ensureOutsideShift(Employee $employee, string $date, string $startTime, string $endTime): void
-    {
-        $schedule = Schedule::query()->with('shift')->where('employee_id', $employee->id)->whereDate('work_date', $date)
-            ->whereNotNull('shift_id')->whereNotNull('planned_start')->first();
-        if ($schedule === null) {
-            return;
-        }
-
-        $start = Carbon::parse("{$date} {$startTime}");
-        $end = Carbon::parse("{$date} {$endTime}");
-        if ($end->lessThanOrEqualTo($start)) {
-            $end->addDay();
-        }
-        if ($start->lessThan($schedule->planned_end) && $end->greaterThan($schedule->planned_start)) {
-            $shift = $schedule->planned_start->format('H:i').'–'.$schedule->planned_end->format('H:i');
-            throw new MobileException(422, "Lembur tumpang tindih dengan shift hari itu ({$shift}). Lembur dimulai setelah shift selesai.", 'overlap_shift');
-        }
-    }
-
-    /** Jam mulai lembur paling cepat: selesai shift hari itu + menit di Aturan Pengajuan (null = tanpa batas). */
-    private function earliestOvertimeStart(Employee $employee, string $date, SelfServiceSetting $settings): ?string
-    {
-        if ($settings->overtime_min_start_after_shift_minutes === null) {
-            return null;
-        }
-        $schedule = Schedule::query()->where('employee_id', $employee->id)->whereDate('work_date', $date)->whereNotNull('planned_end')->first();
-        if ($schedule === null || $schedule->planned_end->toDateString() !== $date) {
-            return null;
-        }
-
-        return $schedule->planned_end->copy()->addMinutes($settings->overtime_min_start_after_shift_minutes)->format('H:i');
     }
 
     private function ensurePeriodsOpen(SelfServiceRequest $request): void
@@ -617,7 +536,8 @@ class SelfServiceService
 
     private function notifySupervisors(SelfServiceRequest $request, string $type, string $title, string $body): void
     {
-        $ids = $this->tree->directSupervisorIdsOf($request->employee_id, $request->start_date);
+        // Lembur: atasan langsung pengaju (lihat isApprover).
+        $ids = $this->tree->directSupervisorIdsOf($request->type === SelfServiceType::Overtime ? $request->submitterId() : $request->employee_id, $request->start_date);
         foreach (Employee::query()->whereKey($ids)->get() as $supervisor) {
             MobileNotification::toEmployee($supervisor, $type, $title, $body, ['request_id' => $request->id]);
         }
@@ -628,13 +548,13 @@ class SelfServiceService
         $summary = $request->summary();
         MobileNotification::toEmployee($request->employee, $approved ? 'request_approved' : 'request_rejected',
             $approved ? 'Pengajuan disetujui' : 'Pengajuan ditolak',
-            $approved ? "{$summary} sudah diverifikasi Admin SDM." : "{$summary} ditolak Admin SDM".($note ? ": {$note}" : '.'),
+            $approved ? "{$summary} sudah diverifikasi Superadmin." : "{$summary} ditolak Superadmin".($note ? ": {$note}" : '.'),
             ['request_id' => $request->id]);
 
         if ($request->supervisor_decided_by !== null) {
             $supervisor = User::query()->find($request->supervisor_decided_by);
             MobileNotification::toEmployee($supervisor?->employee, 'request_verified', 'Hasil verifikasi pengajuan',
-                "{$request->employee->name}: {$summary} ".($approved ? 'disetujui' : 'ditolak').' Admin SDM.', ['request_id' => $request->id]);
+                "{$request->employee->name}: {$summary} ".($approved ? 'disetujui' : 'ditolak').' Superadmin.', ['request_id' => $request->id]);
         }
     }
 

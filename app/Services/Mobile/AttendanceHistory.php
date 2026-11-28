@@ -203,13 +203,13 @@ class AttendanceHistory
                 'flags' => $flags,
                 'late_minutes' => $record?->late_minutes ?? 0,
                 'recorded_by' => match (true) {
-                    $record !== null && $record->source->value === 'manual' => 'Admin SDM',
+                    $record !== null && $record->source->value === 'manual' => 'Superadmin',
                     $bySupervisor !== null => 'Atasan · '.($bySupervisor->recorder?->employee?->name ?? $bySupervisor->recorder?->name),
                     $dayEvents->isNotEmpty() => 'Diri sendiri',
                     default => null,
                 },
                 'note' => $record?->notes ?? ($isOff ? $holidays->get($date)?->name : null)
-                    ?? (in_array('outside_area', $flags, true) || in_array('offline', $flags, true) ? 'Absen bertanda ditinjau Admin SDM.' : null),
+                    ?? (in_array('outside_area', $flags, true) || in_array('offline', $flags, true) ? 'Absen bertanda ditinjau Superadmin.' : null),
                 'events' => $dayEvents->map(fn (AttendanceEvent $event) => $this->eventPayload($event))->values()->all(),
             ];
         })->filter()->values();

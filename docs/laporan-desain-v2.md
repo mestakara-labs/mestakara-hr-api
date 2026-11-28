@@ -291,6 +291,25 @@ Endpoint tetap (`/overtime-recap`, `/summary`, `/{employee}`, dan kedua ekspor).
   satu transaksi. Kemungkinannya hanya bila entri itu kemudian dihapus admin di Data Lembur (`overtime_entry_id` menjadi
   null). Pengajuan seperti itu tidak dibayar Daftar Upah, jadi tidak ikut rekap. Di data dev tidak ada.
 
+### Bagian O: lembur kolektif dari aplikasi (28 Nov)
+
+Keputusan pemilik: hanya Mandor / BRM-5 ke atas yang mengajukan lembur, untuk dirinya dan bawahannya. Satu dokumen tetap
+satu karyawan; dokumen yang dikirim bersamaan berbagi `batch_id`. Yang memutuskan di tahap atasan adalah atasan langsung
+pengaju, lalu Superadmin. Perubahan yang terlihat di web:
+
+- Item dan detail `/overtime-requests` mendapat `batch_id` (data lama = id pengajuan), `submitted_by`
+  `{ id, name, position_title }` (Mandor pengaju; data lama = karyawan itu), dan `approved_description` (null = sama dengan
+  `reason`).
+- `POST /overtime-requests/{id}/approve` menerima `description` (uraian disetujui). Uraian yang berbeda dari `reason`
+  dihitung sebagai penyesuaian: butuh `lembur.sesuaikan` dan `adjustment_reason`, dicatat di log audit (`uraian`).
+  Entri lembur yang dibuat memakai uraian disetujui.
+- Baru: `POST /leave-requests/reject-bulk { ids, reason_code, reason, note_for_employee? }` → `{ rejected, failed }`.
+- `/attendance-records/summary`: `by_sub_unit[]` dan `unit_total` mendapat `present`, `permit`, `sick`, `leave`.
+- `/overtime-recap/summary`: `cost_by_sub_unit[]` mendapat `employees_count` dan `overtime_count`.
+- Log audit: aksi baru `dilihat` dan `diunduh` (Rekap Upah dibuka / Daftar Upah PDF diunduh dari aplikasi).
+- Absen manual dari panel admin aplikasi memakai `mode` = `mobile_admin` dan menyimpan `latitude`, `longitude`,
+  `accuracy_m`.
+
 ## 6. Catatan terbuka
 
 - Endpoint lama `POST /leave-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).

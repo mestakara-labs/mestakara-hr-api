@@ -2,7 +2,6 @@
 
 namespace App\Services\Payroll;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\PayrollDocument;
 use App\Enums\PayrollGroupBy;
 use App\Enums\SignatureDocument;
@@ -123,11 +122,12 @@ class PayrollExportDocument
      * @param  list<string>|null  $groupKeys  null = semua kelompok
      * @return array{file_name: callable, is_draft: bool, month_label: string, sheets: list<array<string, mixed>>}
      */
-    public function build(PayrollData $data, PayrollDocument $document, PayrollGroupBy $groupBy, ?array $groupKeys, EmployeeCategory $category, PayrollExportOptions $options = new PayrollExportOptions): array
+    public function build(PayrollData $data, PayrollDocument $document, PayrollGroupBy $groupBy, ?array $groupKeys, EmploymentSelection $selection, PayrollExportOptions $options = new PayrollExportOptions): array
     {
-        $groups = PayrollExportText::selectGroups(PayrollGroups::build($data->rows, $groupBy, $data->signatures), $groupKeys, $category);
+        $selection = $selection->forDocument($document);
+        $groups = PayrollExportText::selectGroups(PayrollGroups::build($data->rows, $groupBy, $data->signatures), $groupKeys, $selection);
         if ($groups === []) {
-            throw PayrollExportText::nothingToExport($category, $document);
+            throw PayrollExportText::nothingToExport($selection, $document);
         }
 
         $signDate = $options->signDateText($data->period->period);
@@ -187,7 +187,7 @@ class PayrollExportDocument
         return [
             'is_draft' => $isDraft,
             'month_label' => $monthLabel,
-            'file_name' => fn (string $extension) => PayrollExportText::fileName($document, $category, $groupNames, $monthLabel, $isDraft, $extension),
+            'file_name' => fn (string $extension) => PayrollExportText::fileName($document, $selection, $groupNames, $monthLabel, $isDraft, $extension),
             'sheets' => $sheets,
         ];
     }

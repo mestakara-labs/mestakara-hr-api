@@ -16,7 +16,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * EKSPOR Daftar Upah, Payroll & SPKL (Excel / PDF) — SATU endpoint. Mengirim file, bukan JSON; nama file di header
  * Content-Disposition.
  *
- *   GET /payroll/export?period&group_by&employee_category&document&group_keys=a,b&format=xlsx|pdf&employee_ids=a,b
+ *   GET /payroll/export?period&group_by&employment_statuses[]&document&group_keys=a,b&format=xlsx|pdf&employee_ids=a,b
  *       &sign_date=YYYY-MM-DD&show_draft=1|0
  *
  * Isi query lihat PayrollExportRequest. Setiap dokumen: REKAP dulu, lalu satu sheet / bagian halaman per kelompok.
@@ -68,10 +68,10 @@ class PayrollExportController extends Controller
         $options = $request->exportOptions();
 
         if ($documentType->isSpkl()) {
-            $document = $spklBuilder->build($data, $documentType, $request->groupBy(), $request->groupKeys(), $request->employeeIds(), $request->employeeCategory(), $options);
+            $document = $spklBuilder->build($data, $documentType, $request->groupBy(), $request->groupKeys(), $request->employeeIds(), $request->employmentSelection(), $options);
             $path = $format === 'pdf' ? $pdf->writeParts($this->spklPdfParts($document)) : $spklWorkbook->write($document);
         } else {
-            $document = $payrollBuilder->build($data, $documentType, $request->groupBy(), $request->groupKeys(), $request->employeeCategory(), $options);
+            $document = $payrollBuilder->build($data, $documentType, $request->groupBy(), $request->groupKeys(), $request->employmentSelection(), $options);
             $path = $format === 'pdf'
                 ? $pdf->writeParts(array_map(fn (array $sheet) => [...self::TABLE_PDF, 'data' => ['document' => [...$document, 'sheets' => [$sheet]]]], $document['sheets']))
                 : $payrollWorkbook->write($document);

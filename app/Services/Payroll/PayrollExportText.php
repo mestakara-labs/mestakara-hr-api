@@ -2,7 +2,6 @@
 
 namespace App\Services\Payroll;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\PayrollDocument;
 use App\Enums\PayrollGroupBy;
 use App\Enums\PayrollPeriodStatus;
@@ -27,15 +26,16 @@ class PayrollExportText
 
     /**
      * Nama file "<Dokumen> <Kategori> - <nama kelompok | N Kelompok> - <Bulan Tahun>[ (DRAF)].<ext>", mis.
-     * "SPKL Lembur Reguler Karyawan Daily Worker - 3 Kelompok - Oktober 2026 (DRAF).xlsx".
+     * "SPKL Lembur Reguler Karyawan Daily Worker - 3 Kelompok - Oktober 2026 (DRAF).xlsx",
+     * "Daftar Upah Karyawan Casual & Daily Worker - 2 Kelompok - Oktober 2026.pdf".
      * Karakter yang tidak boleh di nama file (/ \ : * ? " < > |) diganti "-".
      *
      * @param  list<string>  $groupNames  kelompok yang ada di file
      */
-    public static function fileName(PayrollDocument $document, EmployeeCategory $category, array $groupNames, string $monthLabel, bool $isDraft, string $extension): string
+    public static function fileName(PayrollDocument $document, EmploymentSelection $selection, array $groupNames, string $monthLabel, bool $isDraft, string $extension): string
     {
         $groups = count($groupNames) === 1 ? $groupNames[0] : count($groupNames).' Kelompok';
-        $name = "{$document->label()} {$category->label()} - {$groups} - {$monthLabel}".($isDraft ? ' (DRAF)' : '');
+        $name = "{$document->label()} {$selection->label()} - {$groups} - {$monthLabel}".($isDraft ? ' (DRAF)' : '');
 
         return preg_replace('/[\/\\\\:*?"<>|]/', '-', $name).'.'.$extension;
     }
@@ -122,14 +122,14 @@ class PayrollExportText
     }
 
     /**
-     * Kelompok yang diekspor (group_keys; null = semua, urutan tetap urutan Daftar Upah), berisi HANYA karyawan kategori
-     * itu menurut status karyawan SAAT INI. Kelompok yang jadi kosong dilewati. Kunci tidak dikenal -> 422.
+     * Kelompok yang diekspor (group_keys; null = semua, urutan tetap urutan Daftar Upah), berisi HANYA karyawan status
+     * yang dipilih menurut status karyawan SAAT INI. Kelompok yang jadi kosong dilewati. Kunci tidak dikenal -> 422.
      *
      * @param  list<array<string, mixed>>  $groups  hasil PayrollGroups::build
      * @param  list<string>|null  $groupKeys
      * @return list<array<string, mixed>>
      */
-    public static function selectGroups(array $groups, ?array $groupKeys, EmployeeCategory $category): array
+    public static function selectGroups(array $groups, ?array $groupKeys, EmploymentSelection $selection): array
     {
         if ($groupKeys !== null) {
             $unknown = array_diff($groupKeys, array_column($groups, 'key'));
@@ -141,7 +141,7 @@ class PayrollExportText
 
         $ids = array_merge(...array_map(fn (array $group) => array_column($group['rows'], 'employee_id'), $groups ?: [['rows' => []]]));
         $statuses = Employee::query()->whereKey($ids)->pluck('employment_status', 'id');
-        $categoryStatuses = $category->employmentStatusValues();
+        $categoryStatuses = $selection->employmentStatusValues();
         $selected = [];
         foreach ($groups as $group) {
             $group['rows'] = array_values(array_filter($group['rows'], fn (array $row) => in_array($statuses[$row['employee_id']] ?? null, $categoryStatuses, true)));
@@ -155,10 +155,10 @@ class PayrollExportText
     }
 
     /** 422 "Tidak ada karyawan <kategori> untuk <dokumen> di kelompok yang dipilih". */
-    public static function nothingToExport(EmployeeCategory $category, PayrollDocument $document): ValidationException
+    public static function nothingToExport(EmploymentSelection $selection, PayrollDocument $document): ValidationException
     {
         return ValidationException::withMessages([
-            'document' => "Tidak ada karyawan {$category->shortLabel()} untuk {$document->label()} di kelompok yang dipilih",
+            'document' => "Tidak ada karyawan {$selection->shortLabel()} untuk {$document->label()} di kelompok yang dipilih",
         ]);
     }
 }

@@ -109,6 +109,25 @@ class PayrollExportTest extends TestCase
         $this->assertSame(1_500_000, $this->totalOf($spreadsheet->getSheetByName('REKAP'), 'J'));
     }
 
+    public function test_several_employment_statuses_are_exported_together(): void
+    {
+        $response = $this->export('document=daftar_upah&employment_statuses[]=Karyawan Casual&employment_statuses[]=Karyawan Daily Worker')->assertOk();
+        $this->assertFileName($response, 'Daftar Upah Karyawan Casual & Daily Worker - 3 Kelompok - Oktober 2026 (DRAF).xlsx');
+        $this->assertSame(['REKAP', 'Gunung Mas', 'Petugas Parkir', 'Tanpa Kelompok'], $this->workbook($response)->getSheetNames());
+
+        // Satu status = sama dengan employee_category lama.
+        $response = $this->export('document=daftar_upah&employment_statuses[]=Karyawan Daily Worker')->assertOk();
+        $this->assertFileName($response, 'Daftar Upah Karyawan Daily Worker - Petugas Parkir - Oktober 2026 (DRAF).xlsx');
+
+        // Dokumen Lembur DW hanya berisi karyawan Casual walaupun Daily Worker ikut dipilih.
+        $this->storeOvertime($this->budi, '2026-10-06', '17:00', '18:30');
+        $response = $this->export('document=spkl_all&employment_statuses[]=Karyawan Casual&employment_statuses[]=Karyawan Daily Worker')->assertOk();
+        $this->assertStringContainsString('Karyawan Casual - ', (string) $response->headers->get('Content-Disposition'));
+        $this->assertNotContains('Petugas Parkir', $this->workbook($response)->getSheetNames());
+        $this->export('document=spkl_dw&employment_statuses[]=Karyawan Daily Worker', true)->assertUnprocessable()
+            ->assertJsonPath('errors.document.0', 'Lembur DW hanya untuk karyawan Casual');
+    }
+
     // -------------------------------------------------------------------------
     // Payroll
     // -------------------------------------------------------------------------
@@ -202,7 +221,9 @@ class PayrollExportTest extends TestCase
     public function test_required_category_and_document_and_dw_only_for_casual(): void
     {
         $this->export('document=daftar_upah', true)->assertUnprocessable()
-            ->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
+            ->assertJsonPath('errors.employment_statuses.0', 'Pilih minimal satu status karyawan');
+        $this->export('document=daftar_upah&employment_statuses[]=Karyawan Tetap', true)->assertUnprocessable()
+            ->assertJsonPath('errors', fn (array $errors) => ($errors['employment_statuses.0'][0] ?? '') === 'Status karyawan harus Karyawan Casual atau Karyawan Daily Worker');
         $this->export('document=daftar_upah&employee_category=pkwt', true)->assertUnprocessable()
             ->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
         $this->export('employee_category=casual', true)->assertUnprocessable()->assertJsonValidationErrors('document');

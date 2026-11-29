@@ -2,7 +2,6 @@
 
 namespace App\Services\Payroll;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\PayrollDocument;
 use App\Enums\PayrollGroupBy;
 use App\Enums\SignatureDocument;
@@ -66,10 +65,12 @@ class SpklDocument
      * @param  list<string>|null  $employeeIds  null = semua karyawan yang punya lembur jenis itu
      * @return array<string, mixed> { file_name, is_draft, month_label, title, show_type, rekap, excel_rekap, groups }
      */
-    public function build(PayrollData $data, PayrollDocument $document, PayrollGroupBy $groupBy, ?array $groupKeys, ?array $employeeIds, EmployeeCategory $category, PayrollExportOptions $options = new PayrollExportOptions): array
+    public function build(PayrollData $data, PayrollDocument $document, PayrollGroupBy $groupBy, ?array $groupKeys, ?array $employeeIds, EmploymentSelection $selection, PayrollExportOptions $options = new PayrollExportOptions): array
     {
+        // Dokumen Lembur DW hanya berisi karyawan Casual.
+        $selection = $selection->forDocument($document);
         $types = $document->overtimeTypes();
-        $groups = PayrollExportText::selectGroups(PayrollGroups::build($data->rows, $groupBy, $data->signatures), $groupKeys, $category);
+        $groups = PayrollExportText::selectGroups(PayrollGroups::build($data->rows, $groupBy, $data->signatures), $groupKeys, $selection);
         $ids = array_merge(...array_map(fn (array $group) => array_column($group['rows'], 'employee_id'), $groups ?: [['rows' => []]]));
         $summary = $this->summaryService->forPeriod($data->period->period, $ids);
         $settings = OvertimeSetting::current();
@@ -103,7 +104,7 @@ class SpklDocument
         }
 
         if ($result === []) {
-            throw PayrollExportText::nothingToExport($category, $document);
+            throw PayrollExportText::nothingToExport($selection, $document);
         }
 
         // Judul sama untuk semua jenis lembur; jenisnya terlihat di nama file (dan kolom Jenis Excel SPKL Reguler + DW).
@@ -127,7 +128,7 @@ class SpklDocument
             'month_label' => $monthLabel,
             'title' => $title,
             'show_type' => $document === PayrollDocument::SpklAll,
-            'file_name' => fn (string $extension) => PayrollExportText::fileName($document, $category, $groupNames, $monthLabel, $isDraft, $extension),
+            'file_name' => fn (string $extension) => PayrollExportText::fileName($document, $selection, $groupNames, $monthLabel, $isDraft, $extension),
             'rekap' => $rekap,
             'excel_rekap' => $excelRekap,
             'groups' => $result,

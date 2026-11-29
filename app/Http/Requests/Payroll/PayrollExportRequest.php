@@ -3,7 +3,9 @@
 namespace App\Http\Requests\Payroll;
 
 use App\Enums\EmployeeCategory;
+use App\Enums\EmploymentStatus;
 use App\Enums\PayrollDocument;
+use App\Services\Payroll\EmploymentSelection;
 use App\Services\Payroll\PayrollExportOptions;
 use App\Support\DataPeriod;
 use Illuminate\Support\Carbon;
@@ -13,20 +15,25 @@ use Illuminate\Validation\Validator;
 /**
  * Ekspor Daftar Upah (SATU endpoint untuk semua dokumen):
  *
- *   ?period=YYYY-MM & group_by=payroll_group|division & employee_category=casual|daily_worker (wajib)
+ *   ?period=YYYY-MM & group_by=payroll_group|division
+ *   & employment_statuses[]=Karyawan Casual&employment_statuses[]=Karyawan Daily Worker (wajib, minimal satu;
+ *     sementara hanya Casual & Daily Worker) — employee_category=casual|daily_worker lama tetap diterima bila
+ *     employment_statuses[] tidak dikirim
  *   & document=daftar_upah|payroll|spkl_all|spkl_reguler|spkl_dw (wajib)
  *   & group_keys=a,b (kunci kelompok dari GET /payroll, dipisah koma; kosong = semua kelompok)
  *   & format=xlsx|pdf & employee_ids=a,b (opsional, hanya SPKL)
  *   & sign_date=YYYY-MM-DD (opsional) tanggal tanda tangan di semua dokumen; tidak boleh sebelum tanggal 1 periode
  *   & show_draft=1|0 (opsional) tulisan DRAF & "(DRAF)" di nama file; periode dikunci tidak pernah DRAF
  *
- * spkl_all / spkl_dw untuk daily_worker = 422 (Lembur DW hanya untuk karyawan Casual).
+ * spkl_all / spkl_dw hanya berisi karyawan Casual; tanpa Casual di pilihan = 422 (Lembur DW hanya untuk karyawan Casual).
  */
 class PayrollExportRequest extends PayrollRequest
 {
     public const FORMATS = ['xlsx', 'pdf'];
 
     public const INVALID_SIGN_DATE_MESSAGE = 'Tanggal tanda tangan tidak valid';
+
+    public const STATUSES_REQUIRED_MESSAGE = 'Pilih minimal satu status karyawan';
 
     /** "a,b" -> ["a", "b"] untuk group_keys & employee_ids. */
     protected function prepareForValidation(): void
@@ -42,8 +49,11 @@ class PayrollExportRequest extends PayrollRequest
     {
         return [
             ...parent::rules(),
-            /** Kategori karyawan: casual atau daily_worker. */
-            'employee_category' => ['required', Rule::in(EmployeeCategory::dailyWageValues())],
+            /** Status karyawan yang diekspor, minimal satu: "Karyawan Casual", "Karyawan Daily Worker". */
+            'employment_statuses' => ['required_without:employee_category', 'array', 'min:1'],
+            'employment_statuses.*' => ['string', Rule::in(EmploymentStatus::dailyWageValues())],
+            /** Bentuk lama (satu kategori): casual atau daily_worker. Dipakai hanya bila employment_statuses[] kosong. */
+            'employee_category' => ['nullable', Rule::in(EmployeeCategory::dailyWageValues())],
             /** Dokumen: daftar_upah, payroll, spkl_all, spkl_reguler, spkl_dw. */
             'document' => ['required', Rule::enum(PayrollDocument::class)],
             /** Kunci kelompok dari GET /payroll (groups[].key), dipisah koma. Kosong = semua kelompok. */
@@ -69,7 +79,10 @@ class PayrollExportRequest extends PayrollRequest
     {
         return [
             ...parent::messages(),
-            'employee_category.required' => EmployeeCategory::DAILY_WAGE_INVALID_MESSAGE,
+            'employment_statuses.required_without' => self::STATUSES_REQUIRED_MESSAGE,
+            'employment_statuses.array' => self::STATUSES_REQUIRED_MESSAGE,
+            'employment_statuses.min' => self::STATUSES_REQUIRED_MESSAGE,
+            'employment_statuses.*.in' => 'Status karyawan harus Karyawan Casual atau Karyawan Daily Worker',
             'employee_category.in' => EmployeeCategory::DAILY_WAGE_INVALID_MESSAGE,
             'document.required' => 'Dokumen wajib dipilih',
             'document.enum' => 'Dokumen harus salah satu dari: '.implode(', ', PayrollDocument::values()),
@@ -86,7 +99,7 @@ class PayrollExportRequest extends PayrollRequest
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
-            if ($this->document()->usesDw() && ! $this->employeeCategory()->allowsDw()) {
+            if ($this->employmentSelection()->forDocument($this->document())->isEmpty()) {
                 $validator->errors()->add('document', EmployeeCategory::DW_ONLY_CASUAL_MESSAGE);
             }
             if ($this->employeeIds() !== null && ! $this->document()->isSpkl()) {
@@ -114,6 +127,16 @@ class PayrollExportRequest extends PayrollRequest
         $date = $this->input('sign_date');
 
         return blank($date) ? null : Carbon::createFromFormat('!Y-m-d', $date, DataPeriod::TIMEZONE);
+    }
+
+    /** Status karyawan yang diekspor: employment_statuses[], atau employee_category lama. */
+    public function employmentSelection(): EmploymentSelection
+    {
+        $statuses = $this->input('employment_statuses');
+
+        return is_array($statuses) && $statuses !== []
+            ? EmploymentSelection::fromEmploymentStatuses(array_values(array_map('strval', $statuses)))
+            : EmploymentSelection::of([EmployeeCategory::from((string) $this->input('employee_category'))]);
     }
 
     public function document(): PayrollDocument

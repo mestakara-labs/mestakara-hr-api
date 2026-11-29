@@ -109,6 +109,12 @@ class MobileTokenService
         MobileRefreshToken::query()->where('user_id', $user->id)->whereNull('revoked_at')->update(['revoked_at' => now()]);
     }
 
+    /** Cabut SEMUA token web akun (mis. peran dicabut). Token mobile tidak tersentuh. */
+    public function revokeWeb(User $user): void
+    {
+        $user->tokens()->where('name', 'not like', self::TOKEN_NAME_PREFIX.'%')->delete();
+    }
+
     /** Cabut semua token akun, web dan mobile (mis. akun dinonaktifkan). */
     public function revokeAll(User $user): void
     {

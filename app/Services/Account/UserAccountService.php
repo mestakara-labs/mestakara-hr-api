@@ -12,40 +12,58 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Manajemen akun login (menu Akun, hanya Admin SDM): tambah, ubah, aktif/nonaktif, hapus.
+ * Manajemen akun role (menu Manajemen Role, hanya Superadmin): beri peran ke akun mobile karyawan, ubah peran,
+ * aktif/nonaktif, cabut peran.
  *
  * Pengaman: aplikasi harus selalu punya minimal SATU Admin SDM aktif. Admin SDM aktif terakhir tidak boleh
  * dinonaktifkan, diturunkan perannya, atau dihapus. Akun yang sedang dipakai juga tidak boleh menonaktifkan/menghapus dirinya.
  */
 class UserAccountService
 {
-    public function __construct(private MobileTokenService $tokens) {}
+    public function __construct(private MobileTokenService $tokens, private ManagedEmployeeService $managedEmployees) {}
 
     /**
-     * Tambah akun web. Karyawan yang sudah punya akun mobile (tanpa peran): akun itu yang diberi peran.
+     * Tambah akun role: akun mobile karyawan diberi peran (tidak ada akun / kata sandi baru).
+     * Admin Sub Unit langsung diberi daftar karyawan dikelola (minimal satu).
      *
-     * @param  array<string, mixed>  $data  hasil UserRequest::accountData()
+     * @param  array{role: UserRole, sub_unit_id: ?string}  $roleData  hasil UserRequest::roleData()
+     * @param  list<string>  $managedEmployeeIds
      */
-    public function create(array $data, ?User $mobileOnlyAccount = null): User
+    public function create(User $mobileAccount, array $roleData, array $managedEmployeeIds): User
     {
-        if ($mobileOnlyAccount !== null) {
-            $mobileOnlyAccount->update($data);
+        return DB::transaction(function () use ($mobileAccount, $roleData, $managedEmployeeIds) {
+            $mobileAccount->update($roleData);
 
-            return $mobileOnlyAccount;
-        }
+            if (ManagedEmployeeService::hasList($mobileAccount)) {
+                $this->managedEmployees->replace($mobileAccount, $managedEmployeeIds, errorField: 'managed_employee_ids');
+            }
 
-        return User::create($data + ['is_active' => true]);
+            return $mobileAccount;
+        });
     }
 
-    /** @param  array<string, mixed>  $data  hasil UserRequest::accountData() */
-    public function update(User $user, array $data): User
+    /**
+     * Ubah peran / sub unit. Ganti sub unit tidak mengubah daftar karyawan dikelola.
+     * Admin Sub Unit -> Superadmin: daftar dihapus. Superadmin -> Admin Sub Unit: daftar diisi semua karyawan aktif
+     * di sub unit barunya.
+     *
+     * @param  array{role: UserRole, sub_unit_id: ?string}  $roleData  hasil UserRequest::roleData()
+     */
+    public function update(User $user, array $roleData): User
     {
-        return DB::transaction(function () use ($user, $data) {
-            if ($data['role'] !== UserRole::Superadmin) {
+        return DB::transaction(function () use ($user, $roleData) {
+            if ($roleData['role'] !== UserRole::Superadmin) {
                 $this->ensureAnotherActiveAdminSdm($user, 'role', 'Superadmin aktif terakhir tidak boleh diturunkan perannya');
             }
 
-            $user->update($data);
+            $hadList = ManagedEmployeeService::hasList($user);
+            $user->update($roleData);
+
+            if ($hadList && ! ManagedEmployeeService::hasList($user)) {
+                $this->managedEmployees->clear($user);
+            } elseif (! $hadList && ManagedEmployeeService::hasList($user)) {
+                $user->managedEmployees()->sync($this->managedEmployees->defaultIdsFor($user->sub_unit_id));
+            }
 
             return $user;
         });
@@ -79,15 +97,26 @@ class UserAccountService
         });
     }
 
-    /** Hapus akun beserta tokennya. */
+    /**
+     * Hapus akun role = CABUT PERAN: peran, sub unit, dan daftar karyawan dikelola dikosongkan; token web dicabut.
+     * Akun mobile karyawan tetap berjalan. Akun tanpa karyawan (akun awal dari seeder) dihapus beserta tokennya.
+     */
     public function delete(User $user, User $actor): void
     {
         DB::transaction(function () use ($user, $actor) {
             $this->ensureNotSelf($user, $actor, 'user', 'Anda tidak dapat menghapus akun Anda sendiri');
             $this->ensureAnotherActiveAdminSdm($user, 'user', 'Superadmin aktif terakhir tidak boleh dihapus');
 
-            $user->tokens()->delete();
-            $user->delete();
+            if ($user->employee_id === null) {
+                $user->tokens()->delete();
+                $user->delete();
+
+                return;
+            }
+
+            $this->managedEmployees->clear($user);
+            $user->update(['role' => null, 'sub_unit_id' => null]);
+            $this->tokens->revokeWeb($user);
         });
     }
 

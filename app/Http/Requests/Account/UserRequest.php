@@ -6,37 +6,41 @@ use App\Enums\EmployeeActiveStatus;
 use App\Enums\UserRole;
 use App\Models\Employee;
 use App\Models\User;
-use App\Support\LoginIdentifiers;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
- * Isian form akun login (tambah & ubah): { employee_id, name, email, role, sub_unit_id, password }.
+ * Isian form akun role (menu Manajemen Role).
  *
- * NIK akun TIDAK diisi di form: disalin dari data karyawan (lihat accountData()).
+ *   Tambah: { employee_id, role, sub_unit_id, managed_employee_ids }
+ *   Ubah:   { role, sub_unit_id }   (karyawan tidak bisa diganti)
+ *
+ * Akun role TIDAK punya kredensial sendiri: peran diberikan ke akun mobile karyawan (baris users yang sama), jadi
+ * nama, email, NIK, dan kata sandinya = akun mobile itu. Kata sandi diubah lewat menu Akun & Perangkat.
  * Aktif/nonaktif lewat endpoint terpisah (/admin-accounts/{id}/activate, /admin-accounts/{id}/deactivate).
  */
 class UserRequest extends FormRequest
 {
+    public const NO_MOBILE_ACCOUNT_MESSAGE = 'Karyawan belum punya akun mobile. Buat dulu di menu Akun & Perangkat.';
+
     public function rules(): array
     {
-        $currentId = $this->targetAccount()?->id;
-        $isNewAccount = $this->currentUser() === null && $this->mobileOnlyAccount() === null;
-
-        return [
-            /** Karyawan pemilik akun. Satu karyawan hanya boleh punya satu akun; akun mobile-nya (tanpa peran) diberi peran. */
-            'employee_id' => ['required', 'string', 'exists:employees,id', Rule::unique('users', 'employee_id')->ignore($currentId)],
-            /** @example Rina Wulandari */
-            'name' => ['required', 'string', 'max:150'],
-            /** @example rina@agrowisata.test */
-            'email' => ['required', 'email', 'max:150', Rule::unique('users', 'email')->ignore($currentId)],
+        $rules = [
             'role' => ['required', Rule::enum(UserRole::class)],
-            /** Wajib untuk "Admin Sub Unit"; harus kosong untuk "Superadmin". */
+            /** Wajib untuk "Admin Sub Unit"; diabaikan untuk "Superadmin". */
             'sub_unit_id' => ['nullable', 'string', 'exists:sub_units,id'],
-            /** Wajib saat menambah akun. Saat mengubah: kosong = kata sandi tidak diganti, diisi = reset kata sandi. */
-            'password' => [$isNewAccount ? 'required' : 'nullable', 'string', 'min:8', 'max:100'],
         ];
+
+        if ($this->isCreating()) {
+            /** Karyawan pemilik akun mobile yang diberi peran. */
+            $rules['employee_id'] = ['required', 'string', 'exists:employees,id'];
+            /** Karyawan yang dikelola (wajib minimal satu untuk "Admin Sub Unit"; diabaikan untuk "Superadmin"). */
+            $rules['managed_employee_ids'] = ['nullable', 'array'];
+            $rules['managed_employee_ids.*'] = ['string'];
+        }
+
+        return $rules;
     }
 
     public function messages(): array
@@ -44,16 +48,9 @@ class UserRequest extends FormRequest
         return [
             'employee_id.required' => 'Karyawan wajib dipilih',
             'employee_id.exists' => 'Karyawan tidak ditemukan',
-            'employee_id.unique' => 'Karyawan ini sudah punya akun',
-            'name.required' => 'Nama wajib diisi',
-            'email.required' => 'Email wajib diisi',
-            'email.email' => 'Format email tidak valid',
-            'email.unique' => 'Email "'.$this->input('email').'" sudah dipakai akun lain',
             'role.required' => 'Peran wajib dipilih',
             'role.enum' => 'Peran tidak dikenal',
             'sub_unit_id.exists' => 'Sub unit tidak ditemukan',
-            'password.required' => 'Kata sandi wajib diisi',
-            'password.min' => 'Kata sandi minimal 8 karakter',
         ];
     }
 
@@ -73,28 +70,32 @@ class UserRequest extends FormRequest
     }
 
     /**
-     * Data akun yang siap disimpan. NIK disalin dari karyawan; sub unit dikosongkan untuk Admin SDM;
-     * kata sandi hanya ikut kalau diisi.
+     * Peran & sub unit yang siap disimpan; sub unit dikosongkan untuk Superadmin.
      *
-     * @return array<string, mixed>
+     * @return array{role: UserRole, sub_unit_id: ?string}
      */
-    public function accountData(): array
+    public function roleData(): array
     {
-        $data = [
-            'employee_id' => $this->input('employee_id'),
-            'nik' => $this->employee()->nik,
-            'registration_number' => $this->employee()->registration_number,
-            'name' => $this->input('name'),
-            'email' => $this->input('email'),
+        return [
             'role' => $this->role(),
             'sub_unit_id' => $this->role()->needsSubUnit() ? $this->input('sub_unit_id') : null,
         ];
+    }
 
-        if (filled($this->input('password'))) {
-            $data['password'] = $this->input('password');
-        }
+    /**
+     * Id karyawan dikelola dari form tambah (kosong untuk Superadmin).
+     *
+     * @return list<string>
+     */
+    public function managedEmployeeIds(): array
+    {
+        return $this->role()->needsSubUnit() ? array_values((array) $this->input('managed_employee_ids', [])) : [];
+    }
 
-        return $data;
+    /** Akun mobile karyawan yang dipilih (saat menambah); sudah dipastikan ada oleh validasi. */
+    public function mobileAccount(): User
+    {
+        return User::query()->where('employee_id', $this->input('employee_id'))->firstOrFail();
     }
 
     /**
@@ -105,67 +106,28 @@ class UserRequest extends FormRequest
     private function findErrors(): array
     {
         $errors = [];
-        $hasSubUnit = filled($this->input('sub_unit_id'));
 
-        if ($this->role()->needsSubUnit() && ! $hasSubUnit) {
+        if ($this->role()->needsSubUnit() && ! filled($this->input('sub_unit_id'))) {
             $errors['sub_unit_id'] = 'Sub unit wajib dipilih untuk Admin Sub Unit';
-        } elseif (! $this->role()->needsSubUnit() && $hasSubUnit) {
-            $errors['sub_unit_id'] = 'Superadmin tidak terikat sub unit; kosongkan sub unit';
         }
 
-        $employee = $this->employee();
+        if (! $this->isCreating()) {
+            return $errors;
+        }
+
+        $employee = Employee::findOrFail($this->input('employee_id'));
+        $account = User::query()->where('employee_id', $employee->id)->first();
         if ($employee->active_status === EmployeeActiveStatus::Inactive->value) {
             $errors['employee_id'] = 'Karyawan sudah nonaktif';
-        } elseif ($employee->nik !== null && $this->nikUsedByAnotherAccount($employee->nik)) {
-            $errors['employee_id'] = "NIK {$employee->nik} sudah dipakai akun lain";
-        }
-
-        // Pengenal login unik lintas kolom (email akun lain tidak boleh sama dengan NIK / No. Registrasi / username).
-        $conflicts = LoginIdentifiers::conflicts([
-            'email' => $this->input('email'),
-            'registration_number' => $employee->registration_number,
-        ], $this->targetAccount()?->id);
-        if (isset($conflicts['email'])) {
-            $errors['email'] = $conflicts['email'];
-        }
-        if (isset($conflicts['registration_number']) && ! isset($errors['employee_id'])) {
-            $errors['employee_id'] = $conflicts['registration_number'];
+        } elseif ($account === null) {
+            $errors['employee_id'] = self::NO_MOBILE_ACCOUNT_MESSAGE;
+        } elseif ($account->role !== null) {
+            $errors['employee_id'] = 'Karyawan ini sudah punya akun role';
+        } elseif (! $account->is_active) {
+            $errors['employee_id'] = 'Akun mobile karyawan ini nonaktif. Aktifkan dulu di menu Akun & Perangkat.';
         }
 
         return $errors;
-    }
-
-    /**
-     * Akun yang akan disimpan: akun yang sedang diubah, atau saat MENAMBAH akun web untuk karyawan yang sudah punya
-     * akun mobile (tanpa peran), akun itu sendiri yang diberi peran (bukan akun baru).
-     */
-    public function targetAccount(): ?User
-    {
-        return $this->currentUser() ?? $this->mobileOnlyAccount();
-    }
-
-    /** Akun tanpa peran milik karyawan yang dipilih (hanya saat menambah). */
-    private function mobileOnlyAccount(): ?User
-    {
-        if ($this->currentUser() !== null || ! is_string($this->input('employee_id'))) {
-            return null;
-        }
-
-        return User::query()->where('employee_id', $this->input('employee_id'))->whereNull('role')->first();
-    }
-
-    /** NIK karyawan sudah dipakai akun lain (mis. akun awal dari seeder)? */
-    private function nikUsedByAnotherAccount(string $nik): bool
-    {
-        return User::query()
-            ->where('nik', $nik)
-            ->when($this->targetAccount(), fn ($query, User $current) => $query->whereKeyNot($current->id))
-            ->exists();
-    }
-
-    private function employee(): Employee
-    {
-        return Employee::findOrFail($this->input('employee_id'));
     }
 
     private function role(): UserRole
@@ -173,9 +135,9 @@ class UserRequest extends FormRequest
         return UserRole::from($this->input('role'));
     }
 
-    /** Akun yang sedang diubah (null saat menambah). */
-    private function currentUser(): ?User
+    /** Menambah akun (bukan mengubah)? */
+    private function isCreating(): bool
     {
-        return $this->route('user');
+        return $this->route('user') === null;
     }
 }

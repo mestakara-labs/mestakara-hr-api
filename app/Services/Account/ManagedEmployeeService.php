@@ -74,11 +74,12 @@ class ManagedEmployeeService
      * Ganti seluruh daftar karyawan dikelola.
      *
      * @param  list<string>  $employeeIds
+     * @param  string  $errorField  nama isian di pesan 422 (form tambah akun memakai managed_employee_ids)
      */
-    public function replace(User $account, array $employeeIds, bool $audit = true): void
+    public function replace(User $account, array $employeeIds, bool $audit = true, string $errorField = 'employee_ids'): void
     {
         $this->ensureManagesList($account);
-        $employeeIds = $this->validIds($employeeIds);
+        $employeeIds = $this->validIds($employeeIds, $errorField);
 
         DB::transaction(function () use ($account, $employeeIds, $audit) {
             $before = $account->managedEmployees()->pluck('employees.id')->all();
@@ -94,6 +95,20 @@ class ManagedEmployeeService
                 ]);
             }
         });
+    }
+
+    /**
+     * Daftar bawaan saat akun menjadi Admin Sub Unit: semua karyawan aktif yang punya jabatan berjalan di sub unit itu.
+     *
+     * @return list<string>
+     */
+    public function defaultIdsFor(string $subUnitId): array
+    {
+        return Employee::query()
+            ->where('active_status', EmployeeActiveStatus::Active->value)
+            ->whereHas('activeAssignments', fn ($query) => $query->where('sub_unit_id', $subUnitId))
+            ->pluck('id')
+            ->all();
     }
 
     /** Kosongkan daftar (akun jadi Superadmin / peran dicabut). */
@@ -149,11 +164,11 @@ class ManagedEmployeeService
      * @param  list<string>  $employeeIds
      * @return list<string>
      */
-    private function validIds(array $employeeIds): array
+    private function validIds(array $employeeIds, string $errorField): array
     {
         $employeeIds = array_values(array_unique(array_filter($employeeIds, 'is_string')));
         if ($employeeIds === []) {
-            throw ValidationException::withMessages(['employee_ids' => self::REQUIRED_MESSAGE]);
+            throw ValidationException::withMessages([$errorField => self::REQUIRED_MESSAGE]);
         }
 
         $activeCount = Employee::query()
@@ -161,7 +176,7 @@ class ManagedEmployeeService
             ->where('active_status', EmployeeActiveStatus::Active->value)
             ->count();
         if ($activeCount !== count($employeeIds)) {
-            throw ValidationException::withMessages(['employee_ids' => self::ACTIVE_ONLY_MESSAGE]);
+            throw ValidationException::withMessages([$errorField => self::ACTIVE_ONLY_MESSAGE]);
         }
 
         return $employeeIds;

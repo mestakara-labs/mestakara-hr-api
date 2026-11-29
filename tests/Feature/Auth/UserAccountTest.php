@@ -6,9 +6,11 @@ use App\Enums\Ability;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\UserRole;
 use App\Models\Employee;
+use App\Models\PositionAssignment;
 use App\Models\SubUnit;
 use App\Models\User;
 use App\Services\Account\UserAccountService;
+use App\Services\Mobile\MobileTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -67,84 +69,117 @@ class UserAccountTest extends TestCase
     // Tambah & ubah akun
     // ---------------------------------------------------------------------
 
-    public function test_create_sub_unit_admin_copies_nik_from_employee(): void
+    public function test_create_gives_role_to_mobile_account_and_login_uses_mobile_password(): void
     {
         Sanctum::actingAs($this->admin);
-        $employee = Employee::factory()->create(['nik' => '20230007']);
         $subUnit = SubUnit::factory()->create();
+        $employee = $this->activeEmployeeIn($subUnit, ['nik' => '20230007']);
+        $mobile = $this->mobileAccount($employee, 'Mobile#123');
+        $managed = $this->activeEmployeeIn($subUnit);
 
-        $response = $this->postJson('/api/v1/admin-accounts', $this->form($employee, [
-            'role' => 'Admin Sub Unit', 'sub_unit_id' => $subUnit->id,
-        ]))
+        $this->postJson('/api/v1/admin-accounts', [
+            'employee_id' => $employee->id,
+            'role' => 'Admin Sub Unit',
+            'sub_unit_id' => $subUnit->id,
+            'managed_employee_ids' => [$employee->id, $managed->id],
+        ])
             ->assertCreated()
+            ->assertJsonPath('data.id', $mobile->id)
             ->assertJsonPath('data.nik', '20230007')
+            ->assertJsonPath('data.name', $employee->name)
             ->assertJsonPath('data.role', 'Admin Sub Unit')
             ->assertJsonPath('data.sub_unit.id', $subUnit->id)
-            ->assertJsonPath('data.employee.id', $employee->id)
+            ->assertJsonPath('data.managed_employees', ['total' => 2, 'in_sub_unit' => 2, 'other_sub_units' => 0])
             ->assertJsonPath('data.is_active', true);
 
-        $user = User::find($response->json('data.id'));
-        $this->assertTrue(Hash::check('Rahasia#123', $user->password));
-        // Akun baru bisa login dengan NIK karyawan.
-        $this->postJson('/api/v1/login', ['login' => '20230007', 'password' => 'Rahasia#123'])->assertOk();
+        // Login web memakai pengenal & kata sandi akun mobile.
+        $this->postJson('/api/v1/login', ['login' => '20230007', 'password' => 'Mobile#123'])->assertOk();
+        $this->assertSame(1, User::query()->where('employee_id', $employee->id)->count());
     }
 
-    public function test_employee_without_nik_gets_account_without_nik(): void
+    public function test_superadmin_ignores_sub_unit_and_managed_employees(): void
     {
         Sanctum::actingAs($this->admin);
-        $employee = Employee::factory()->create(['nik' => null]);
+        $employee = $this->activeEmployeeIn();
+        $this->mobileAccount($employee);
 
-        $this->postJson('/api/v1/admin-accounts', $this->form($employee))
+        $this->postJson('/api/v1/admin-accounts', [
+            'employee_id' => $employee->id, 'role' => 'Superadmin',
+            'sub_unit_id' => SubUnit::factory()->create()->id, 'managed_employee_ids' => [$employee->id],
+        ])
             ->assertCreated()
-            ->assertJsonPath('data.nik', null)
-            ->assertJsonPath('data.sub_unit', null);
+            ->assertJsonPath('data.sub_unit', null)
+            ->assertJsonPath('data.managed_employees', null);
+        $this->assertSame(0, User::query()->where('employee_id', $employee->id)->first()->managedEmployees()->count());
     }
 
-    public function test_role_and_sub_unit_must_match(): void
+    public function test_sub_unit_admin_needs_sub_unit_and_managed_employees(): void
     {
         Sanctum::actingAs($this->admin);
-        $employee = Employee::factory()->create();
+        $employee = $this->activeEmployeeIn();
+        $mobile = $this->mobileAccount($employee);
 
-        $this->postJson('/api/v1/admin-accounts', $this->form($employee, ['role' => 'Admin Sub Unit']))
+        $this->postJson('/api/v1/admin-accounts', ['employee_id' => $employee->id, 'role' => 'Admin Sub Unit', 'managed_employee_ids' => [$employee->id]])
             ->assertUnprocessable()
             ->assertJsonPath('errors.sub_unit_id.0', 'Sub unit wajib dipilih untuk Admin Sub Unit');
-
-        $this->postJson('/api/v1/admin-accounts', $this->form($employee, ['sub_unit_id' => SubUnit::factory()->create()->id]))
+        $this->postJson('/api/v1/admin-accounts', ['employee_id' => $employee->id, 'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.sub_unit_id.0', 'Superadmin tidak terikat sub unit; kosongkan sub unit');
+            ->assertJsonPath('errors.managed_employee_ids.0', 'Pilih minimal satu karyawan yang dikelola.');
+
+        // Gagal = peran tidak ikut tersimpan.
+        $this->assertNull($mobile->refresh()->role);
     }
 
-    public function test_one_employee_one_account_and_inactive_employee_is_refused(): void
+    public function test_employee_needs_active_mobile_account_without_role(): void
     {
         Sanctum::actingAs($this->admin);
-        $owner = Employee::factory()->create();
-        User::factory()->create(['employee_id' => $owner->id]);
+        $withoutMobile = $this->activeEmployeeIn();
+        $withRole = $this->activeEmployeeIn();
+        User::factory()->create(['employee_id' => $withRole->id]);
         $inactive = Employee::factory()->create(['active_status' => EmployeeActiveStatus::Inactive->value]);
 
-        $this->postJson('/api/v1/admin-accounts', $this->form($owner))
+        $this->postJson('/api/v1/admin-accounts', ['employee_id' => $withoutMobile->id, 'role' => 'Superadmin'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.employee_id.0', 'Karyawan ini sudah punya akun');
-        $this->postJson('/api/v1/admin-accounts', $this->form($inactive))
+            ->assertJsonPath('errors.employee_id.0', 'Karyawan belum punya akun mobile. Buat dulu di menu Akun & Perangkat.');
+        $this->postJson('/api/v1/admin-accounts', ['employee_id' => $withRole->id, 'role' => 'Superadmin'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.employee_id.0', 'Karyawan ini sudah punya akun role');
+        $this->postJson('/api/v1/admin-accounts', ['employee_id' => $inactive->id, 'role' => 'Superadmin'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.employee_id.0', 'Karyawan sudah nonaktif');
         $this->postJson('/api/v1/admin-accounts', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['employee_id', 'name', 'email', 'role', 'password']);
+            ->assertJsonValidationErrors(['employee_id', 'role']);
     }
 
-    public function test_update_keeps_password_when_empty_and_resets_when_filled(): void
+    public function test_update_role_and_sub_unit_keeps_or_resets_managed_list(): void
     {
         Sanctum::actingAs($this->admin);
-        $employee = Employee::factory()->create();
-        $user = User::factory()->create(['employee_id' => $employee->id, 'password' => 'Lama#1234']);
+        $gunungMas = SubUnit::factory()->create();
+        $kertamanah = SubUnit::factory()->create();
+        $employee = $this->activeEmployeeIn($gunungMas);
+        $user = User::factory()->subUnitAdmin($gunungMas)->create(['employee_id' => $employee->id, 'password' => 'Lama#1234']);
+        $user->managedEmployees()->attach($employee->id);
+        $kertamanahEmployee = $this->activeEmployeeIn($kertamanah);
 
-        $this->putJson("/api/v1/admin-accounts/{$user->id}", $this->form($employee, ['name' => 'Nama Baru', 'password' => '']))
+        // Ganti sub unit: daftar tetap; kata sandi tidak tersentuh.
+        $this->putJson("/api/v1/admin-accounts/{$user->id}", ['role' => 'Admin Sub Unit', 'sub_unit_id' => $kertamanah->id, 'password' => 'Baru#5678'])
             ->assertOk()
-            ->assertJsonPath('data.name', 'Nama Baru');
+            ->assertJsonPath('data.sub_unit.id', $kertamanah->id)
+            ->assertJsonPath('data.managed_employees', ['total' => 1, 'in_sub_unit' => 0, 'other_sub_units' => 1]);
         $this->assertTrue(Hash::check('Lama#1234', $user->refresh()->password));
 
-        $this->putJson("/api/v1/admin-accounts/{$user->id}", $this->form($employee, ['password' => 'Baru#5678']))->assertOk();
-        $this->assertTrue(Hash::check('Baru#5678', $user->refresh()->password));
+        // Admin Sub Unit -> Superadmin: daftar dihapus.
+        $this->putJson("/api/v1/admin-accounts/{$user->id}", ['role' => 'Superadmin'])
+            ->assertOk()
+            ->assertJsonPath('data.managed_employees', null);
+        $this->assertSame(0, $user->managedEmployees()->count());
+
+        // Superadmin -> Admin Sub Unit: daftar bawaan = karyawan aktif di sub unit baru.
+        $this->putJson("/api/v1/admin-accounts/{$user->id}", ['role' => 'Admin Sub Unit', 'sub_unit_id' => $kertamanah->id])
+            ->assertOk()
+            ->assertJsonPath('data.managed_employees', ['total' => 1, 'in_sub_unit' => 1, 'other_sub_units' => 0]);
+        $this->assertSame([$kertamanahEmployee->id], $user->managedEmployees()->pluck('employees.id')->all());
     }
 
     public function test_index_and_show(): void
@@ -194,13 +229,28 @@ class UserAccountTest extends TestCase
             ->assertJsonPath('errors.is_active.0', 'Karyawan pemilik akun sudah nonaktif, jadi akunnya tidak bisa diaktifkan');
     }
 
-    public function test_delete_account_but_not_your_own(): void
+    public function test_delete_revokes_role_but_keeps_mobile_account(): void
     {
         Sanctum::actingAs($this->admin);
-        $user = User::factory()->subUnitAdmin()->create();
+        $employee = $this->activeEmployeeIn();
+        $user = User::factory()->subUnitAdmin()->create(['employee_id' => $employee->id]);
+        $user->managedEmployees()->attach($employee->id);
+        $user->createToken('dashboard');
+        $user->createToken(MobileTokenService::TOKEN_NAME_PREFIX.'perangkat');
 
         $this->deleteJson("/api/v1/admin-accounts/{$user->id}")->assertOk();
-        $this->assertModelMissing($user);
+
+        $user->refresh();
+        $this->assertNull($user->role);
+        $this->assertNull($user->sub_unit_id);
+        $this->assertTrue($user->is_active);
+        $this->assertSame(0, $user->managedEmployees()->count());
+        $this->assertSame([MobileTokenService::TOKEN_NAME_PREFIX.'perangkat'], $user->tokens()->pluck('name')->all());
+
+        // Akun tanpa karyawan (akun awal seeder) tetap dihapus.
+        $seeded = User::factory()->subUnitAdmin()->create();
+        $this->deleteJson("/api/v1/admin-accounts/{$seeded->id}")->assertOk();
+        $this->assertModelMissing($seeded);
 
         $this->deleteJson("/api/v1/admin-accounts/{$this->admin->id}")
             ->assertUnprocessable()
@@ -216,17 +266,13 @@ class UserAccountTest extends TestCase
         $employee = Employee::factory()->create();
         $this->admin->update(['employee_id' => $employee->id]);
 
-        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", $this->form($employee, [
-            'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id,
-        ]))
+        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", ['role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id])
             ->assertUnprocessable()
             ->assertJsonPath('errors.role.0', 'Superadmin aktif terakhir tidak boleh diturunkan perannya');
 
         // Dengan Admin SDM aktif lain, penurunan peran boleh.
         User::factory()->create();
-        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", $this->form($employee, [
-            'role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id,
-        ]))->assertOk();
+        $this->putJson("/api/v1/admin-accounts/{$this->admin->id}", ['role' => 'Admin Sub Unit', 'sub_unit_id' => SubUnit::factory()->create()->id])->assertOk();
     }
 
     public function test_last_active_admin_sdm_cannot_be_deactivated_or_deleted(): void
@@ -247,16 +293,21 @@ class UserAccountTest extends TestCase
         $this->assertTrue($this->admin->refresh()->is_active);
     }
 
-    /** Isian form akun untuk karyawan tsb. */
-    private function form(Employee $employee, array $override = []): array
+    /** Karyawan aktif yang menjabat di sub unit tersebut (bawaan: sub unit baru). */
+    private function activeEmployeeIn(?SubUnit $subUnit = null, array $attributes = []): Employee
     {
-        return array_merge([
-            'employee_id' => $employee->id,
-            'name' => $employee->name,
-            'email' => 'akun.'.$employee->id.'@agrowisata.test',
-            'role' => 'Superadmin',
-            'sub_unit_id' => null,
-            'password' => 'Rahasia#123',
-        ], $override);
+        $assignment = PositionAssignment::factory()->create(['sub_unit_id' => ($subUnit ?? SubUnit::factory()->create())->id]);
+        $assignment->employee->update(['active_status' => EmployeeActiveStatus::Active->value, ...$attributes]);
+
+        return $assignment->employee->refresh();
+    }
+
+    /** Akun mobile (tanpa peran) milik karyawan, pengenalnya disalin dari data karyawan. */
+    private function mobileAccount(Employee $employee, string $password = 'password'): User
+    {
+        return User::factory()->create([
+            'employee_id' => $employee->id, 'role' => null, 'name' => $employee->name, 'nik' => $employee->nik,
+            'email' => null, 'registration_number' => $employee->registration_number, 'password' => $password,
+        ]);
     }
 }

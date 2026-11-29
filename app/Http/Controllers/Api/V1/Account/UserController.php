@@ -15,10 +15,10 @@ use Illuminate\Http\Request;
  * Menu Akun: akun login dashboard (hanya ability akun.kelola = Admin SDM).
  *
  *   GET    /admin-accounts                    daftar (urut nama)
- *   POST   /admin-accounts                    tambah
+ *   POST   /admin-accounts                    tambah = beri peran ke akun mobile karyawan
  *   GET    /admin-accounts/{id}               detail
- *   PUT    /admin-accounts/{id}               ubah (password diisi = reset kata sandi)
- *   DELETE /admin-accounts/{id}               hapus
+ *   PUT    /admin-accounts/{id}               ubah peran / sub unit
+ *   DELETE /admin-accounts/{id}               hapus = cabut peran (akun mobile tetap)
  *   POST   /admin-accounts/{id}/activate      aktifkan
  *   POST   /admin-accounts/{id}/deactivate    nonaktifkan (token dicabut)
  */
@@ -38,12 +38,12 @@ class UserController extends Controller
     /**
      * Tambah akun
      *
-     * NIK & No. Registrasi akun disalin dari data karyawan. Admin Sub Unit wajib punya sub_unit_id; Admin SDM tidak.
-     * Karyawan yang sudah punya akun aplikasi mobile: akun yang sama diberi peran (kata sandi boleh dikosongkan).
+     * Peran diberikan ke akun mobile karyawan: login web memakai pengenal & kata sandi akun mobile itu. Karyawan tanpa
+     * akun mobile = 422. Admin Sub Unit wajib punya sub_unit_id & managed_employee_ids (minimal satu karyawan aktif).
      */
     public function store(UserRequest $request): JsonResponse
     {
-        $user = $this->accounts->create($request->accountData(), $request->targetAccount());
+        $user = $this->accounts->create($request->mobileAccount(), $request->roleData(), $request->managedEmployeeIds());
 
         return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil ditambahkan.', 201);
     }
@@ -59,11 +59,11 @@ class UserController extends Controller
     /**
      * Ubah akun
      *
-     * Ditolak (422) kalau menurunkan peran Admin SDM aktif terakhir.
+     * Ganti sub unit tidak mengubah daftar karyawan dikelola. Ditolak (422) kalau menurunkan peran Superadmin aktif terakhir.
      */
     public function update(UserRequest $request, User $user): JsonResponse
     {
-        $user = $this->accounts->update($user, $request->accountData());
+        $user = $this->accounts->update($user, $request->roleData());
 
         return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil diperbarui.');
     }
@@ -71,13 +71,13 @@ class UserController extends Controller
     /**
      * Hapus akun
      *
-     * Ditolak (422) untuk akun sendiri dan Admin SDM aktif terakhir.
+     * Mencabut peran (akun mobile karyawan tetap berjalan). Ditolak (422) untuk akun sendiri dan Superadmin aktif terakhir.
      */
     public function destroy(Request $request, User $user): JsonResponse
     {
         $this->accounts->delete($user, $request->user());
 
-        return ApiResponse::success(null, 'Akun berhasil dihapus.');
+        return ApiResponse::success(null, 'Peran akun berhasil dicabut.');
     }
 
     /**

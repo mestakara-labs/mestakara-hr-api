@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Payroll;
 
+use App\Enums\WageType;
 use App\Models\CostCenter;
 use App\Models\Employee;
 use App\Models\EmployeeBankAccount;
@@ -104,7 +105,7 @@ class WageSchemeImportTest extends TestCase
         $this->assertSame("'Daftar'!\$C\$2:\$C\$2", $validations['N2:N3']->getFormula1());   // Kelompok
         $this->assertSame("'Daftar'!\$D\$2:\$D\$3", $validations['R2:R3']->getFormula1());   // Cost Center
         $list = $spreadsheet->getSheetByName('Daftar');
-        $this->assertSame(['Harian', 'Flat Bulanan'], [$list->getCell('A2')->getValue(), $list->getCell('A3')->getValue()]);
+        $this->assertSame(['Harian', 'Bulanan'], [$list->getCell('A2')->getValue(), $list->getCell('A3')->getValue()]);
     }
 
     public function test_unchanged_template_is_previewed_as_unchanged_and_saves_nothing(): void
@@ -146,7 +147,7 @@ class WageSchemeImportTest extends TestCase
         $this->assertSame(['Jenis Upah' => 'Skema upah hanya untuk karyawan Casual & Daily Worker'], $this->errorsOf($rows[1]));
         $this->assertSame([
             'Kelompok Daftar Upah' => 'Kelompok Daftar Upah "Kelompok X" tidak dikenal',
-            'Jenis Upah' => 'Jenis Upah harus Harian atau Flat Bulanan',
+            'Jenis Upah' => 'Jenis Upah harus Harian atau Bulanan',
             'Gaji Pokok' => 'Gaji Pokok harus lebih dari 0',
             'HKE' => 'HKE harus 1–31',
             'Uang Makan per Hari' => 'Uang Makan per Hari wajib diisi kalau Diberi Uang Makan = Ya',
@@ -232,6 +233,19 @@ class WageSchemeImportTest extends TestCase
         $this->assertSame($this->costCenter->id, $this->casual->costCenterHistories()->sole()->cost_center_id);
         $this->assertSame('1310012345678', EmployeeBankAccount::where('employee_id', $this->permanent->id)->sole()->account_number);
         $this->assertSame(2, EmployeeWageScheme::count());   // catatan lama tetap ada
+    }
+
+    public function test_old_flat_monthly_name_in_file_is_read_as_monthly(): void
+    {
+        $file = $this->file([
+            ['employee_id' => $this->casual->id, 'wage_type' => 'Flat Bulanan', 'base_salary' => '3.100.000', 'working_days' => 25,
+                'is_capped' => 'Tidak', 'has_meal_allowance' => 'Tidak', 'bank_name' => 'BRI', 'account_number' => '012301000123567',
+                'account_holder' => 'ANI', 'effective_date' => '01/10/2026'],
+        ]);
+
+        $this->postJson('/api/v1/wage-schemes/import', ['file' => $file])->assertOk();
+
+        $this->assertSame(WageType::Monthly, $this->casual->wageSchemes()->where('effective_date', '>=', '2026-10-01')->sole()->wage_type);
     }
 
     // -------------------------------------------------------------------------

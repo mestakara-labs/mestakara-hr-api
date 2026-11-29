@@ -13,6 +13,7 @@ use App\Models\PositionAssignment;
 use App\Models\SubUnit;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -49,6 +50,18 @@ class WageSchemeTest extends TestCase
             ->assertJsonPath('data.1.id', $dailyWorker->id)
             ->assertJsonPath('data.0.wage_scheme', null)        // "Belum diatur"
             ->assertJsonPath('data.0.daily_rate', null);
+    }
+
+    public function test_migration_renames_flat_monthly_wage_type_to_monthly(): void
+    {
+        $scheme = $this->scheme($this->dailyWorker('Ani'), ['effective_date' => '2026-01-01']);
+        DB::table('employee_wage_schemes')->whereKey($scheme->id)->update(['wage_type' => 'Flat Bulanan']);
+        $migration = require database_path('migrations/2026_11_29_133715_rename_flat_monthly_wage_type_to_monthly.php');
+
+        $migration->up();
+
+        $this->assertSame('Bulanan', DB::table('employee_wage_schemes')->whereKey($scheme->id)->value('wage_type'));
+        $this->getJson('/api/v1/wage-schemes')->assertOk()->assertJsonPath('data.0.wage_scheme.wage_type', 'Bulanan');
     }
 
     public function test_period_uses_status_and_scheme_on_reference_date(): void
@@ -98,7 +111,7 @@ class WageSchemeTest extends TestCase
         $ani = $this->dailyWorker('Ani');
         $budi = $this->dailyWorker('Budi');
         $old = $this->scheme($ani, ['base_salary' => 2_500_000, 'incentive' => 50_000, 'has_meal_allowance' => true, 'meal_allowance_per_day' => 15_000, 'payroll_group_id' => $group->id]);
-        $this->scheme($budi, ['base_salary' => 2_400_000, 'wage_type' => 'Flat Bulanan']);
+        $this->scheme($budi, ['base_salary' => 2_400_000, 'wage_type' => 'Bulanan']);
 
         $this->postJson('/api/v1/wage-schemes/bulk', [
             'employee_ids' => [$ani->id, $budi->id],
@@ -113,7 +126,7 @@ class WageSchemeTest extends TestCase
         $this->assertSame(15_000, $newAni->meal_allowance_per_day);
         $this->assertSame($group->id, $newAni->payroll_group_id);
         $this->assertSame('Kenaikan UMK', $newAni->notes);
-        $this->assertSame('Flat Bulanan', $budi->wageSchemes()->latest('effective_date')->first()->wage_type->value);
+        $this->assertSame('Bulanan', $budi->wageSchemes()->latest('effective_date')->first()->wage_type->value);
         $this->assertSame(2_500_000, $old->fresh()->base_salary);   // catatan lama tidak berubah
     }
 

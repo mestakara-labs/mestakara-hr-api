@@ -21,7 +21,7 @@ use Tests\Feature\Attendance\AttendanceTestHelpers;
  *         Ops & Jab 50.000, Insentif 25.000, kelompok "Gunung Mas", bidang "Bidang Tanaman", rekening & cost center.
  *         K 22 hari (melebihi batas = peringatan saja) -> 22 × 100.000 = 2.200.000; uang makan 220.000;
  *         lembur reguler 2 jam = 52.600 (tarif 15.029) -> Jumlah 2.547.600
- *   Budi  Flat Bulanan 3.100.000, kelompok "Petugas Parkir", tanpa jabatan (Tanpa Bidang), nonaktif mulai 16 Okt
+ *   Budi  Bulanan 3.100.000, kelompok "Petugas Parkir", tanpa jabatan (Tanpa Bidang), nonaktif mulai 16 Okt
  *         -> aktif 15 hari -> round(3.100.000 × 15 ÷ 31) = 1.500.000
  *   Cici  tanpa skema -> semua 0, Tanpa Kelompok & Tanpa Bidang
  */
@@ -73,7 +73,7 @@ trait PayrollTestHelpers
 
         $this->budi = $this->casual('Budi', '7530', 'Karyawan Daily Worker');
         EmployeeWageScheme::create([
-            'employee_id' => $this->budi->id, 'wage_type' => 'Flat Bulanan', 'base_salary' => 3_100_000, 'working_days' => 25,
+            'employee_id' => $this->budi->id, 'wage_type' => 'Bulanan', 'base_salary' => 3_100_000, 'working_days' => 25,
             'payroll_group_id' => $this->parking->id, 'effective_date' => '2026-01-01',
         ]);
         $this->terminate($this->budi, '2026-10-16');

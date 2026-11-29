@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  * Data awal DATA DASAR UPAH Karyawan Casual & Daily Worker (data/wage_schemes.json), dari
  * "DU Casual Agro, Mal, Spe September 2026" (sheet per kelompok + sheet PayRoll untuk rekening):
  *
- *   skema upah   Harian; Office F&B Bosscha = Flat Bulanan (gaji tetap sebulan, upah sehari = gaji / HKE)
+ *   skema upah   Harian; Office F&B Bosscha = Bulanan (gaji tetap sebulan, upah sehari = gaji / HKE)
  *                Gaji Pokok dari Daftar Upah; Bosscha SPP PT (hanya upah per hari) = upah per hari × HKE
  *                Dibatasi 20 hari: kelompok Gunung Mas, F&B Gunung Mas, Petugas Parkir, Atta Awun, Malabar,
  *                Rancabali, Bunut — kecuali yang dibayar lebih dari 20 hari; Bosscha tidak dibatasi

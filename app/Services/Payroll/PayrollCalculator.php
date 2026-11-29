@@ -19,7 +19,7 @@ use Illuminate\Database\Eloquent\Collection;
  *   Absen (present_days)  = jumlah kode K
  *   Gaji Upah (base_pay)
  *     Harian        = K × Rp/hari (TIDAK dibatasi; K > batas hari skema = peringatan saja)
- *     Flat Bulanan  = Gaji Pokok; kalau hari aktif < hari kalender: round(Gaji Pokok × hari aktif ÷ hari kalender)
+ *     Bulanan       = Gaji Pokok; kalau hari aktif < hari kalender: round(Gaji Pokok × hari aktif ÷ hari kalender)
  *   Lembur          = lembur reguler + lembur DW (per tanggal, aturan Pengaturan Lembur, lihat DwPay)
  *   Uang Makan      = K × uang makan/hari (kalau skema memakai uang makan)
  *   Ops & Jab, Insentif = dari skema

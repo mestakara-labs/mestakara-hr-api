@@ -193,15 +193,15 @@ class EmployeePayrollHistoryTest extends TestCase
 
         $this->postJson($url, ['wage_type' => 'Mingguan', 'base_salary' => 0, 'working_days' => 32, 'effective_date' => '2026-10-01'])
             ->assertUnprocessable()
-            ->assertJsonPath('errors.wage_type.0', 'Jenis Upah harus Harian atau Flat Bulanan')
+            ->assertJsonPath('errors.wage_type.0', 'Jenis Upah harus Harian atau Bulanan')
             ->assertJsonPath('errors.base_salary.0', 'Gaji Pokok harus lebih dari 0')
             ->assertJsonPath('errors.working_days.0', 'HKE harus 1–31');
 
         $group = PayrollGroup::factory()->create(['name' => 'Gunung Mas']);
-        $this->postJson($url, ['wage_type' => 'Flat Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => $group->id, 'effective_date' => '2026-09-01'])
+        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => $group->id, 'effective_date' => '2026-09-01'])
             ->assertCreated()
             ->assertJsonPath('data.payroll_group.name', 'Gunung Mas');
-        $this->postJson($url, ['wage_type' => 'Flat Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => null, 'effective_date' => '2026-10-01'])
+        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => null, 'effective_date' => '2026-10-01'])
             ->assertCreated()
             ->assertJsonPath('data.payroll_group', null);
 

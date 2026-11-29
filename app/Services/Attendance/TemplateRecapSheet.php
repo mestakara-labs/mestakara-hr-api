@@ -25,7 +25,7 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *                  dicari lewat ID Sistem sehingga tetap benar walaupun sheet data diurutkan), upah hari kerja, upah DW,
  *                  tarif/jam, jam DW (kolom DW hanya di template Casual; template Daily Worker tanpa kolom DW)
  *                    upah hari kerja  Harian = K × tarif/hari (TIDAK dibatasi; K melebihi batas hari diberi warna merah);
- *                                     Flat Bulanan = round(Gaji Pokok × hari aktif ÷ hari kalender)
+ *                                     Bulanan = round(Gaji Pokok × hari aktif ÷ hari kalender)
  *                    upah DW          round(DW × Gaji Pokok ÷ HKE)
  *                    tarif/jam        round(Gaji Pokok ÷ pembagi upah sejam), sama dengan Lembur
  *                    jam lembur DW    upah DW ÷ tarif/jam, apa adanya (dibulatkan 2 angka di belakang koma)
@@ -93,7 +93,7 @@ class TemplateRecapSheet
             $columns[$letters[$key]] = $column;
         }
 
-        $note = 'Upah hari kerja: Harian = K × tarif/hari (K melebihi batas hari berwarna merah); Flat Bulanan = Gaji Pokok × hari aktif ÷ '
+        $note = 'Upah hari kerja: Harian = K × tarif/hari (K melebihi batas hari berwarna merah); Bulanan = Gaji Pokok × hari aktif ÷ '
             .$days.' hari.';
         if ($withDw) {
             $note .= ' Upah DW = DW × Gaji Pokok ÷ HKE. Tarif/jam = Gaji Pokok ÷ '.$settings->hourly_divisor

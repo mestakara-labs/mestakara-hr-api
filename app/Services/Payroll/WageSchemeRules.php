@@ -12,7 +12,7 @@ use Illuminate\Validation\Rule;
 /**
  * ATURAN ISIAN SKEMA UPAH — satu tempat untuk tambah satu karyawan, ubah massal (bulk), dan impor Excel.
  *
- *   Jenis Upah          wajib, Harian / Flat Bulanan
+ *   Jenis Upah          wajib, Harian / Bulanan
  *   Gaji Pokok          wajib, rupiah > 0
  *   HKE                 1–31, kosong = 25
  *   Dibatasi 20 hari    Ya/Tidak; kalau Ya, jumlah hari kosong = 20; kalau Tidak, jumlah hari disimpan NULL
@@ -57,7 +57,7 @@ class WageSchemeRules
     public static function rules(array $values): array
     {
         return [
-            /** Jenis upah: Harian / Flat Bulanan. */
+            /** Jenis upah: Harian / Bulanan. */
             'wage_type' => ['required', Rule::enum(WageType::class)],
             /** Gaji Pokok (rupiah). */
             'base_salary' => ['required', 'integer', 'min:1'],
@@ -86,7 +86,7 @@ class WageSchemeRules
     {
         return [
             'wage_type.required' => 'Jenis Upah wajib diisi',
-            'wage_type.enum' => 'Jenis Upah harus Harian atau Flat Bulanan',
+            'wage_type.enum' => 'Jenis Upah harus Harian atau Bulanan',
             'base_salary.required' => 'Gaji Pokok wajib diisi',
             'base_salary.integer' => 'Gaji Pokok harus berupa angka bulat',
             'base_salary.min' => 'Gaji Pokok harus lebih dari 0',

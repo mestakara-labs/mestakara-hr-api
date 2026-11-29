@@ -18,7 +18,7 @@ class WageSchemeResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            /** Harian / Flat Bulanan. */
+            /** Harian / Bulanan. */
             'wage_type' => $this->wage_type->value,
             'base_salary' => $this->base_salary,
             /** HKE. */

@@ -401,7 +401,10 @@ class WageSchemeImportChecker
         };
     }
 
-    /** Jenis upah dari sel, tanpa membedakan huruf besar/kecil; tidak dikenal = teks aslinya. */
+    /**
+     * Jenis upah dari sel, tanpa membedakan huruf besar/kecil; nama lama "Flat Bulanan" dibaca "Bulanan".
+     * Tidak dikenal = teks aslinya.
+     */
     private function wageType(mixed $value): ?string
     {
         $text = $this->text($value);
@@ -409,13 +412,7 @@ class WageSchemeImportChecker
             return null;
         }
 
-        foreach (WageType::values() as $wageType) {
-            if (mb_strtolower($wageType) === mb_strtolower($text)) {
-                return $wageType;
-            }
-        }
-
-        return $text;
+        return WageType::fromText($text)?->value ?? $text;
     }
 
     /**

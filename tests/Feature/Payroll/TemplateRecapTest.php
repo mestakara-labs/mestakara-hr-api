@@ -16,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Sheet "Rekap" di template Daftar Hadir / Lembur: angka rumus Excel-nya harus SAMA dengan perhitungan sistem
- * (GET /payroll & DwPay). Data uji di PayrollTestHelpers (Ani Harian batas 20 hari dengan K 22, Budi Flat Bulanan
+ * (GET /payroll & DwPay). Data uji di PayrollTestHelpers (Ani Harian batas 20 hari dengan K 22, Budi Bulanan
  * aktif 15 hari, Cici tanpa skema).
  */
 class TemplateRecapTest extends TestCase
@@ -68,7 +68,7 @@ class TemplateRecapTest extends TestCase
             array_map(fn (string $column) => $dailyWorkerRecap->getCell("{$column}4")->getValue(), ['M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U']),
         );
         $budi = $this->recapRow($dailyWorkerRecap, 'A', $this->budi->id);
-        $this->assertSame($payroll['Budi']['base_pay'], $this->value($dailyWorkerRecap, "S{$budi}"));   // Flat Bulanan prorata 15/31
+        $this->assertSame($payroll['Budi']['base_pay'], $this->value($dailyWorkerRecap, "S{$budi}"));   // Bulanan prorata 15/31
         $cici = $this->recapRow($recap, 'A', $this->cici->id);
         $this->assertSame([0, 'Skema upah belum diatur'], [$this->value($recap, "T{$cici}"), $recap->getCell("X{$cici}")->getCalculatedValue()]);
         $this->assertSame([0, 0], $this->values($recap, $cici, ['U', 'W']));   // tanpa skema / tanpa DW = 0 jam

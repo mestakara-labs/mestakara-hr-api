@@ -59,7 +59,7 @@ class WageSchemeSeederTest extends TestCase
     {
         // Office F&B: gaji tetap sebulan.
         $office = $this->scheme('833538');   // ANDRIAN
-        $this->assertSame('Flat Bulanan', $office->wage_type->value);
+        $this->assertSame('Bulanan', $office->wage_type->value);
         $this->assertSame(3_500_000, $office->base_salary);
         $this->assertFalse($office->is_capped);
 

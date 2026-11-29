@@ -241,7 +241,7 @@ class WageSchemeTemplateWorkbook
             '5. Rekening (Nama Bank, No. Rekening, Atas Nama) & Kode Cost Center boleh diisi untuk semua karyawan. Rekening harus diisi lengkap bertiga.',
             '',
             'ISIAN SKEMA UPAH',
-            '- Jenis Upah: Harian atau Flat Bulanan (pilih dari daftar). Wajib kalau skema diisi.',
+            '- Jenis Upah: Harian atau Bulanan (pilih dari daftar; "Flat Bulanan" lama tetap dibaca Bulanan). Wajib kalau skema diisi.',
             '- Gaji Pokok: rupiah, lebih dari 0, tanpa titik/koma. Wajib kalau skema diisi.',
             '- HKE: 1–31; kosong = 25.',
             '- Dibatasi 20 Hari: Ya / Tidak; kosong = Tidak.',

@@ -7,6 +7,7 @@ use App\Enums\EmployeeActiveStatus;
 use App\Enums\ProposalStatus;
 use App\Models\Employee;
 use App\Models\UserAccountEvent;
+use App\Services\Account\ManagedEmployeeService;
 use App\Services\Mobile\MobileTokenService;
 use Illuminate\Support\Carbon;
 use WeakMap;
@@ -236,6 +237,11 @@ class EmployeeStatusService
             'active_status' => $status->value,
             'inactive_since' => $status === EmployeeActiveStatus::Inactive ? $last['date'] : null,
         ]);
+
+        // Karyawan nonaktif keluar dari semua daftar karyawan dikelola Admin Sub Unit (tidak kembali saat aktif lagi).
+        if ($status === EmployeeActiveStatus::Inactive) {
+            app(ManagedEmployeeService::class)->removeEmployee($employee);
+        }
 
         $user = $employee->user;
         if ($user === null) {

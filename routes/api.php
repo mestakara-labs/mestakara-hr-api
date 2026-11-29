@@ -15,6 +15,7 @@
 |
 */
 
+use App\Http\Controllers\Api\V1\Account\ManagedEmployeeController;
 use App\Http\Controllers\Api\V1\Account\UserController;
 use App\Http\Controllers\Api\V1\Activation\EmployeeActivationController;
 use App\Http\Controllers\Api\V1\Assignment\PositionAssignmentController;
@@ -305,7 +306,11 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     });
 
     // --- Akun login web (menu Manajemen Role) ----------------------------------
+    // /employee-options didaftarkan SEBELUM /{user} supaya tidak dianggap id akun.
     Route::middleware('can:akun.kelola')->group(function () {
+        Route::get('/admin-accounts/employee-options', [ManagedEmployeeController::class, 'options']);
+        Route::get('/admin-accounts/{user}/managed-employees', [ManagedEmployeeController::class, 'show']);
+        Route::put('/admin-accounts/{user}/managed-employees', [ManagedEmployeeController::class, 'update']);
         Route::apiResource('admin-accounts', UserController::class)->parameters(['admin-accounts' => 'user']);
         Route::post('/admin-accounts/{user}/activate', [UserController::class, 'activate']);
         Route::post('/admin-accounts/{user}/deactivate', [UserController::class, 'deactivate']);

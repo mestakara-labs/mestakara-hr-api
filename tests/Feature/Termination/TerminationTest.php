@@ -109,6 +109,9 @@ class TerminationTest extends TestCase
 
     public function test_submit_applies_impact_and_deactivates_employee_and_account(): void
     {
+        $subUnitAdmin = User::factory()->subUnitAdmin()->create();
+        $subUnitAdmin->managedEmployees()->attach([$this->leaver->id, $this->staff->employee_id]);
+
         $this->send('/api/v1/employee-deactivations', $this->form())
             ->assertCreated()
             ->assertJsonPath('data.status', 'Berlaku')
@@ -119,6 +122,8 @@ class TerminationTest extends TestCase
         $this->assertSame(Carbon::yesterday()->toDateString(), $this->assistant->fresh()->end_date->toDateString());
         $this->assertSame([$this->manager->id], $this->supervisorIdsOf($this->staff));
         $this->assertFalse($this->leaverAccount->fresh()->is_active);
+        // Karyawan nonaktif keluar dari daftar karyawan dikelola; karyawan lain tetap.
+        $this->assertSame([$this->staff->employee_id], $subUnitAdmin->managedEmployees()->pluck('employees.id')->all());
 
         $this->getJson("/api/v1/employees/{$this->leaver->id}")
             ->assertJsonPath('data.active_status', 'Nonaktif')

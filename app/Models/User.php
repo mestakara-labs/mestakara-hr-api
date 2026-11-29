@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -64,6 +65,15 @@ class User extends Authenticatable
     public function subUnit(): BelongsTo
     {
         return $this->belongsTo(SubUnit::class);
+    }
+
+    /**
+     * Karyawan yang dikelola akun Admin Sub Unit (cakupan datanya). Superadmin tidak punya daftar (mengelola semua).
+     * Diisi lewat App\Services\Account\ManagedEmployeeService, tidak dicatat otomatis oleh Auditable.
+     */
+    public function managedEmployees(): BelongsToMany
+    {
+        return $this->belongsToMany(Employee::class, 'admin_account_managed_employees')->withTimestamps();
     }
 
     /** Riwayat perangkat (HP) akun ini. */

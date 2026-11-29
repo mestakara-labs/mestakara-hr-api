@@ -24,8 +24,6 @@ use Illuminate\Http\Request;
  */
 class UserController extends Controller
 {
-    private const RELATIONS = ['employee', 'subUnit'];
-
     public function __construct(private UserAccountService $accounts) {}
 
     /**
@@ -34,7 +32,7 @@ class UserController extends Controller
     public function index(): JsonResponse
     {
         // Hanya akun berperan web; akun tanpa peran (hanya aplikasi mobile) dikelola di menu Akun & Perangkat.
-        return ApiResponse::success(UserAccountResource::collection(User::with(self::RELATIONS)->withWebAccess()->orderBy('name')->get()), 'Daftar akun.');
+        return ApiResponse::success(UserAccountResource::collection(User::with(UserAccountResource::RELATIONS)->withWebAccess()->orderBy('name')->get()), 'Daftar akun.');
     }
 
     /**
@@ -47,7 +45,7 @@ class UserController extends Controller
     {
         $user = $this->accounts->create($request->accountData(), $request->targetAccount());
 
-        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil ditambahkan.', 201);
+        return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil ditambahkan.', 201);
     }
 
     /**
@@ -55,7 +53,7 @@ class UserController extends Controller
      */
     public function show(User $user): JsonResponse
     {
-        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Detail akun.');
+        return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Detail akun.');
     }
 
     /**
@@ -67,7 +65,7 @@ class UserController extends Controller
     {
         $user = $this->accounts->update($user, $request->accountData());
 
-        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil diperbarui.');
+        return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil diperbarui.');
     }
 
     /**
@@ -91,7 +89,7 @@ class UserController extends Controller
     {
         $user = $this->accounts->activate($user);
 
-        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil diaktifkan.');
+        return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil diaktifkan.');
     }
 
     /**
@@ -103,6 +101,6 @@ class UserController extends Controller
     {
         $user = $this->accounts->deactivate($user, $request->user());
 
-        return ApiResponse::success(UserAccountResource::make($user->load(self::RELATIONS)), 'Akun berhasil dinonaktifkan.');
+        return ApiResponse::success(UserAccountResource::make($user->load(UserAccountResource::RELATIONS)), 'Akun berhasil dinonaktifkan.');
     }
 }

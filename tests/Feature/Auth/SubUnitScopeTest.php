@@ -12,12 +12,13 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian cakupan data Admin Sub Unit untuk karyawan & penugasan (App\Support\SubUnitAccess).
+ * Pengujian cakupan data Admin Sub Unit untuk karyawan & penugasan (App\Support\SubUnitAccess):
+ * hanya KARYAWAN YANG DIKELOLA akun itu, di semua tanggal, walaupun karyawannya di sub unit lain.
  *
  *   Ani    Gunung Mas (Definitif)
  *   Budi   Malabar
- *   Citra  Gunung Mas (Definitif) + Malabar (Plt)   -> terlihat kedua admin
- *   Dodi   Gunung Mas 2018–2019, lalu Malabar       -> milik Gunung Mas hanya untuk periode lama
+ *   Citra  Gunung Mas (Definitif) + Malabar (Plt)
+ *   Dodi   Gunung Mas 2018–2019, lalu Malabar
  *
  * Hari ini 17 November 2026.
  */
@@ -55,34 +56,35 @@ class SubUnitScopeTest extends TestCase
         PositionAssignment::factory()->for($this->dodi)->finished()->create(['sub_unit_id' => $this->gunungMas->id]);
     }
 
-    public function test_sub_unit_admin_only_lists_employees_with_assignment_in_its_sub_unit(): void
+    public function test_sub_unit_admin_only_lists_managed_employees(): void
     {
+        // Budi di sub unit lain tetap terlihat karena dikelola; Citra (Gunung Mas) tidak karena tidak dikelola.
+        $this->actingAsAdminOf($this->gunungMas, $this->ani, $this->budi);
+        $this->assertSame(['Ani', 'Budi'], $this->employeeNames('/api/v1/employees'));
+
+        // Tanpa daftar = tidak melihat siapa pun.
         $this->actingAsAdminOf($this->gunungMas);
-        $this->assertSame(['Ani', 'Citra'], $this->employeeNames('/api/v1/employees'));
+        $this->assertSame([], $this->employeeNames('/api/v1/employees'));
 
-        // Citra (jabatan aktif di dua sub unit) juga terlihat oleh Admin Malabar.
-        $this->actingAsAdminOf($this->malabar);
-        $this->assertSame(['Budi', 'Citra', 'Dodi'], $this->employeeNames('/api/v1/employees'));
-
-        // Admin SDM melihat semua.
+        // Superadmin melihat semua.
         Sanctum::actingAs(User::factory()->create());
         $this->assertCount(4, $this->getJson('/api/v1/employees')->json('data'));
     }
 
-    public function test_period_shows_employees_of_the_sub_unit_at_that_time(): void
+    public function test_managed_employee_is_visible_in_every_period(): void
     {
-        $this->actingAsAdminOf($this->gunungMas);
+        $this->actingAsAdminOf($this->gunungMas, $this->dodi);
 
-        // Dodi bertugas di Gunung Mas 2018–2019: terlihat untuk periode lama, tidak untuk sekarang.
-        $this->assertContains('Dodi', $this->employeeNames('/api/v1/employees?period=2019-06'));
-        $this->assertNotContains('Dodi', $this->employeeNames('/api/v1/employees?period=2026-11'));
-        $this->getJson("/api/v1/employees/{$this->dodi->id}?period=2019-06")->assertOk();
-        $this->getJson("/api/v1/employees/{$this->dodi->id}")->assertForbidden();
+        // Dodi dimutasi ke Malabar tetap terlihat di periode lama maupun sekarang.
+        $this->assertSame(['Dodi'], $this->employeeNames('/api/v1/employees?period=2019-06'));
+        $this->assertSame(['Dodi'], $this->employeeNames('/api/v1/employees?period=2026-11'));
+        $this->getJson("/api/v1/employees/{$this->dodi->id}")->assertOk();
+        $this->getJson("/api/v1/employees/{$this->ani->id}?period=2019-06")->assertForbidden();
     }
 
-    public function test_employee_of_another_sub_unit_is_refused_with_403(): void
+    public function test_employee_outside_the_managed_list_is_refused_with_403(): void
     {
-        $this->actingAsAdminOf($this->gunungMas);
+        $this->actingAsAdminOf($this->gunungMas, $this->ani);
         $budiAssignment = $this->budi->assignments()->first();
 
         $this->getJson("/api/v1/employees/{$this->ani->id}")->assertOk();
@@ -103,7 +105,7 @@ class SubUnitScopeTest extends TestCase
 
     public function test_assignment_list_and_export_are_filtered(): void
     {
-        $this->actingAsAdminOf($this->gunungMas);
+        $this->actingAsAdminOf($this->gunungMas, $this->ani, $this->citra);
 
         $employeeIds = collect($this->getJson('/api/v1/employee-positions')->assertOk()->json('data'))->pluck('employee.id')->unique()->sort()->values()->all();
         $this->assertEqualsCanonicalizing([$this->ani->id, $this->citra->id], $employeeIds);
@@ -114,7 +116,7 @@ class SubUnitScopeTest extends TestCase
 
     public function test_sub_unit_admin_cannot_change_important_fields_but_may_resend_them_unchanged(): void
     {
-        $this->actingAsAdminOf($this->gunungMas);
+        $this->actingAsAdminOf($this->gunungMas, $this->ani);
 
         // Isian data penting sama dengan yang tersimpan: boleh (front end mengirim seluruh form).
         $this->put("/api/v1/employees/{$this->ani->id}", $this->form(['address' => 'Jl. Puncak']), ['Accept' => 'application/json'])
@@ -145,9 +147,9 @@ class SubUnitScopeTest extends TestCase
         return $employee;
     }
 
-    private function actingAsAdminOf(SubUnit $subUnit): void
+    private function actingAsAdminOf(SubUnit $subUnit, Employee ...$managed): void
     {
-        Sanctum::actingAs(User::factory()->subUnitAdmin($subUnit)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($subUnit)->create(), ...$managed));
     }
 
     /** @return list<string> nama karyawan di daftar, urut abjad */

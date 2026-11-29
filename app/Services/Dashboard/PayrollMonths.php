@@ -95,7 +95,7 @@ class PayrollMonths
     /** Kunci cakupan untuk DashboardCache: baris draf sudah disaring sub unit akun login. */
     public function cacheScope(): string
     {
-        return $this->access->subUnitId ?? 'all';
+        return $this->access->cacheScope();
     }
 
     /**

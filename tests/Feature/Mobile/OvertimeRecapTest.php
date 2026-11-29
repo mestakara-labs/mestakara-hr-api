@@ -123,14 +123,14 @@ class OvertimeRecapTest extends TestCase
             $this->assertStringContainsString("Rekap Lembur 2026-11-01 sd 2026-11-30.{$format}", (string) $response->headers->get('Content-Disposition'));
         }
 
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->malabar)->create());
+        // Admin Sub Unit: hanya karyawan dikelola; filter sub unit lain hanya menyaring (tidak 403).
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($this->malabar)->create(), $this->budi));
         $this->getJson('/api/v1/overtime-recap?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.meta.total', 1)
             ->assertJsonPath('data.items.0.employee.name', 'Budi');
-        $this->getJson("/api/v1/overtime-recap?sub_unit_id={$this->kertamanah->id}")->assertForbidden();
+        $this->getJson("/api/v1/overtime-recap?date_from=2026-11-01&date_to=2026-11-30&sub_unit_id={$this->kertamanah->id}")->assertOk()->assertJsonPath('data.meta.total', 0);
         $this->getJson("/api/v1/overtime-recap/{$this->siti->id}")->assertForbidden();
         $this->get("/api/v1/overtime-recap/{$this->siti->id}/export")->assertForbidden();
-        $this->getJson("/api/v1/overtime-recap?sub_unit_ids[]={$this->kertamanah->id}")->assertForbidden();
     }
 }

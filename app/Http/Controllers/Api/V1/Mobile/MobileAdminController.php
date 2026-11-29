@@ -121,9 +121,6 @@ class MobileAdminController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
         $access = app(SubUnitAccess::class);
-        if (filled($input['sub_unit_id'] ?? null)) {
-            $access->ensureSubUnit($input['sub_unit_id']);
-        }
         $today = LocalTime::today();
         $date = $today->toDateString();
         $isIn = $input['clock_type'] === 'in';

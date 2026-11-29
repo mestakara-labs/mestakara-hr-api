@@ -155,9 +155,6 @@ class FlaggedAttendanceController extends Controller
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
         ]);
-        if (filled($request->input('sub_unit_id'))) {
-            $access->ensureSubUnit($request->input('sub_unit_id'));
-        }
 
         return [
             'period' => $request->input('period') ?? LocalTime::today()->format('Y-m'),
@@ -174,7 +171,8 @@ class FlaggedAttendanceController extends Controller
     {
         $from = Carbon::parse($filters['period'].'-01');
         $to = $from->copy()->endOfMonth();
-        $subUnitId = $filters['sub_unit_id'] ?? ($access->isLimited() ? $access->subUnitId : null);
+        // Admin Sub Unit: hanya karyawan dikelola; filter sub unit hanya menyaring di dalamnya.
+        $subUnitId = $filters['sub_unit_id'];
 
         return AttendanceEventReview::query()
             ->when($filters['review_status'], fn (Builder $query, string $status) => $query->where('status', $status))
@@ -183,8 +181,9 @@ class FlaggedAttendanceController extends Controller
                     $inner->orWhere('flags', 'like', '%"'.$flag.'"%');
                 }
             }))
-            ->whereHas('event', function (Builder $event) use ($from, $to, $filters, $subUnitId) {
+            ->whereHas('event', function (Builder $event) use ($from, $to, $filters, $subUnitId, $access) {
                 $event->whereDateBetween('work_date', $from->toDateString(), $to->toDateString());
+                $access->scopeEmployeeColumn($event, 'attendance_events.employee_id');
                 if ($subUnitId !== null) {
                     // Sub unit pada TANGGAL absen (data histori).
                     $event->whereExists(fn (QueryBuilder $assignment) => $assignment->select(DB::raw(1))

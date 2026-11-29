@@ -372,19 +372,21 @@ class MobileAttendanceTest extends TestCase
         $this->assertSame('reviewed', AttendanceEventReview::query()->find($outside['id'])->status->value);
     }
 
-    public function test_sub_unit_admin_only_sees_flags_of_own_sub_unit_on_event_date(): void
+    public function test_sub_unit_admin_only_sees_flags_of_managed_employees(): void
     {
         $this->send([$this->event(['latitude' => -6.7690])]);
         $other = SubUnit::factory()->create();
 
+        // Admin sub unit yang sama tetapi tidak mengelola Siti: tidak terlihat.
         Auth::forgetGuards();
-        Sanctum::actingAs(User::factory()->subUnitAdmin($other)->create());
+        Sanctum::actingAs(User::factory()->subUnitAdmin($this->subUnit)->create());
         $this->getJson('/api/v1/flagged-attendances?period=2026-11')->assertOk()->assertJsonPath('data.meta.total', 0);
         $id = AttendanceEvent::query()->value('id');
         $this->postJson('/api/v1/flagged-attendances/review', ['ids' => [$id]])->assertForbidden();
 
+        // Admin sub unit lain yang mengelola Siti: terlihat.
         Auth::forgetGuards();
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->subUnit)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($other)->create(), $this->siti));
         $this->getJson('/api/v1/flagged-attendances?period=2026-11')->assertOk()->assertJsonPath('data.meta.total', 1);
         $this->postJson('/api/v1/flagged-attendances/review', ['ids' => [$id]])->assertOk();
     }

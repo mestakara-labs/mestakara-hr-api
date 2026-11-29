@@ -5,7 +5,6 @@ namespace App\Http\Requests\Attendance;
 use App\Enums\AttendanceReviewStatus;
 use App\Enums\EmploymentStatus;
 use App\Services\Attendance\AttendanceRecords;
-use App\Support\SubUnitAccess;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -78,15 +77,6 @@ class AttendanceRecordRequest extends FormRequest
             'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
         ];
-    }
-
-    protected function passedValidation(): void
-    {
-        $access = app(SubUnitAccess::class);
-        if (filled($this->input('sub_unit_id'))) {
-            $access->ensureSubUnit($this->input('sub_unit_id'));
-        }
-        $access->ensureSubUnits(array_values((array) $this->input('sub_unit_ids', [])));
     }
 
     /** @return array<string, mixed> */

@@ -86,12 +86,18 @@ class DashboardCacheTest extends TestCase
         $full = $this->widget('payroll.kpi_net')['data']['value'];
         $aniNet = (int) collect($this->getJson('/api/v1/payroll?period=2026-10')->json('data.rows'))->firstWhere('employee_id', $this->ani->id)['net'];
 
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->ani->assignments()->first()->subUnit)->create());
+        $subUnitAdmin = $this->manageEmployees(User::factory()->subUnitAdmin($this->ani->assignments()->first()->subUnit)->create(), $this->ani);
+        Sanctum::actingAs($subUnitAdmin);
         $this->assertSame($aniNet, $this->widget('payroll.kpi_net')['data']['value']);
 
         Sanctum::actingAs($admin);
         $this->assertSame($full, $this->widget('payroll.kpi_net')['data']['value']);
         $this->assertNotSame($full, $aniNet);
+
+        // Daftar karyawan dikelola berubah = cakupan cache berubah (tidak memakai hasil lama).
+        $subUnitAdmin->managedEmployees()->detach();
+        Sanctum::actingAs($subUnitAdmin);
+        $this->assertSame(0, $this->widget('payroll.kpi_net')['data']['value']);
     }
 
     /** Skema upah hanya bisa ditambah: skema baru berlaku 1 Okt 2026 dengan Insentif 30.000 (sebelumnya 25.000). */

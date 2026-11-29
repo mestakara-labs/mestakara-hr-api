@@ -273,30 +273,28 @@ class DashboardTest extends TestCase
     }
 
     // -------------------------------------------------------------------------
-    // Admin Sub Unit: data otomatis tersaring ke sub unitnya
+    // Admin Sub Unit: data otomatis tersaring ke karyawan yang dikelola
     // -------------------------------------------------------------------------
 
-    public function test_sub_unit_admin_only_sees_employees_and_wages_of_its_sub_unit(): void
+    public function test_sub_unit_admin_only_sees_managed_employees_and_their_wages(): void
     {
-        // Hanya Ani yang punya penugasan (di "Kebun Gunung Mas"); Budi, Cici, Dina tidak.
+        // Hanya Ani yang punya penugasan (di "Kebun Gunung Mas") dan dikelola admin.
         $aniNet = (int) collect($this->getJson('/api/v1/payroll?period=2026-10')->json('data.rows'))
             ->firstWhere('employee_id', $this->ani->id)['net'];
         $gunungMas = $this->ani->assignments()->first()->subUnit;
         $other = SubUnit::factory()->create();
-        Sanctum::actingAs(User::factory()->subUnitAdmin($gunungMas)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($other)->create(), $this->ani));
 
         $this->assertSame(1, $this->widget('workforce.kpi_total')['data']['value']);
         $this->assertSame($aniNet, $this->widget('payroll.kpi_net')['data']['value']);
         $this->getJson('/api/v1/analytics?topic=workforce&group_by=division&from=2026-10-01&to=2026-10-31')
             ->assertOk()
             ->assertJsonPath('data.summary.total', 1);
-        $this->assertSame([['id' => $gunungMas->id, 'name' => $gunungMas->name]], $this->getJson('/api/v1/dashboard/filter-options')->json('data.sub_units'));
+        // Pilihan sub unit = sub unit akun + sub unit karyawan yang dikelola.
+        $this->assertEqualsCanonicalizing([$gunungMas->id, $other->id], array_column($this->getJson('/api/v1/dashboard/filter-options')->json('data.sub_units'), 'id'));
 
-        // Menyaring ke sub unit lain = 403; ke sub unit sendiri boleh.
-        $this->getJson("/api/v1/dashboard/widgets/workforce.kpi_total?filters[sub_unit][]={$other->id}")
-            ->assertForbidden()
-            ->assertJsonPath('message', 'Anda tidak memiliki akses ke data ini.');
-        $this->getJson("/api/v1/analytics?topic=workforce&group_by=division&filters[sub_unit][]={$other->id}")->assertForbidden();
-        $this->getJson("/api/v1/dashboard/widgets/workforce.kpi_total?filters[sub_unit][]={$gunungMas->id}")->assertOk();
+        // Filter sub unit hanya menyaring di dalam karyawan dikelola (tidak 403).
+        $this->getJson("/api/v1/analytics?topic=workforce&group_by=division&from=2026-10-01&to=2026-10-31&filters[sub_unit][]={$other->id}")->assertOk()->assertJsonPath('data.summary.total', 0);
+        $this->getJson("/api/v1/analytics?topic=workforce&group_by=division&from=2026-10-01&to=2026-10-31&filters[sub_unit][]={$gunungMas->id}")->assertOk()->assertJsonPath('data.summary.total', 1);
     }
 }

@@ -4,7 +4,6 @@ namespace App\Http\Requests\MobileAccount;
 
 use App\Enums\EmploymentStatus;
 use App\Services\Mobile\MobileAccountDirectory;
-use App\Support\SubUnitAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,13 +26,6 @@ class MobileAccountIndexRequest extends FormRequest
             /** Angka atau "all". */
             'per_page' => ['nullable', 'regex:/^(all|[1-9]\d{0,2})$/'],
         ];
-    }
-
-    protected function passedValidation(): void
-    {
-        if (filled($this->input('sub_unit_id'))) {
-            app(SubUnitAccess::class)->ensureSubUnit($this->input('sub_unit_id'));
-        }
     }
 
     /** @return array{search?: ?string, filter?: ?string, employment_status?: ?string, sub_unit_id?: ?string, capability?: ?string} */

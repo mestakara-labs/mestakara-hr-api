@@ -103,7 +103,7 @@ class EmployeeHistoryTest extends TestCase
 
     public function test_attendance_records_export_for_one_employee(): void
     {
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($this->kertamanah)->create(), $this->siti));
 
         $response = $this->get("/api/v1/employees/{$this->siti->id}/attendance-records/export?date_from=2026-11-01&date_to=2026-11-05")->assertOk();
         $this->assertStringContainsString('Daftar Kehadiran Siti 2026-11-01 sd 2026-11-05.xlsx', (string) $response->headers->get('Content-Disposition'));
@@ -188,7 +188,7 @@ class EmployeeHistoryTest extends TestCase
         $response = $this->get("/api/v1/employees/{$this->siti->id}/payroll-history/export?month_from=2026-10&month_to=2026-11&format=xlsx")->assertOk();
         $this->assertStringContainsString('Riwayat Upah Siti 2026-10 sd 2026-11.xlsx', (string) $response->headers->get('Content-Disposition'));
 
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($this->kertamanah)->create(), $this->siti));
         $this->getJson("/api/v1/employees/{$this->siti->id}/payroll-history/2026-10")
             ->assertOk()
             ->assertJsonPath('data.net_pay', null)

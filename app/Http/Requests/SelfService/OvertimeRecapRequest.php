@@ -4,7 +4,6 @@ namespace App\Http\Requests\SelfService;
 
 use App\Enums\EmploymentStatus;
 use App\Support\LocalTime;
-use App\Support\SubUnitAccess;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -20,7 +19,7 @@ use Illuminate\Validation\Rule;
  *                   filter halaman (ikut membatasi active_total ringkasan).
  *   ekspor          format=xlsx|pdf, layout=per_employee|per_date, include_summary=1
  *
- * Identitas dinilai pada tanggal lembur. Admin Sub Unit: sub unitnya (sub unit lain = 403).
+ * Identitas dinilai pada tanggal lembur. Admin Sub Unit: hanya karyawan dikelola (filter sub unit menyaring di dalamnya).
  */
 class OvertimeRecapRequest extends FormRequest
 {
@@ -80,15 +79,6 @@ class OvertimeRecapRequest extends FormRequest
             'layout' => ['nullable', Rule::in(['per_employee', 'per_date'])],
             'include_summary' => ['nullable', 'boolean'],
         ];
-    }
-
-    protected function passedValidation(): void
-    {
-        $access = app(SubUnitAccess::class);
-        if (filled($this->input('sub_unit_id'))) {
-            $access->ensureSubUnit($this->input('sub_unit_id'));
-        }
-        $access->ensureSubUnits(array_values((array) $this->input('sub_unit_ids', [])));
     }
 
     /**

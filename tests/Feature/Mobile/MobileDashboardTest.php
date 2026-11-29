@@ -26,7 +26,7 @@ class MobileDashboardTest extends TestCase
         $other = SubUnit::factory()->create();
         $siti = $this->employeeWithAssignment($own);
         $this->mobileAccount($siti);
-        $this->employeeWithAssignment($own);
+        $rina = $this->employeeWithAssignment($own);
         $budi = $this->employeeWithAssignment($other);
         $event = fn ($employee, ?string $recordedBy, ?string $mood) => AttendanceEvent::query()->create([
             'id' => (string) Str::uuid(), 'employee_id' => $employee->id, 'event_type' => 'clock_in', 'work_date' => '2026-11-03',
@@ -52,7 +52,7 @@ class MobileDashboardTest extends TestCase
             ->assertJsonPath('data.events_this_month', 2)
             ->assertJsonPath('data.mood_distribution.senang', 1);
 
-        Sanctum::actingAs(User::factory()->subUnitAdmin($own)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($own)->create(), $siti, $rina));
         $this->getJson('/api/v1/dashboard/mobile-summary')
             ->assertOk()
             ->assertJsonPath('data.events_this_month', 1)

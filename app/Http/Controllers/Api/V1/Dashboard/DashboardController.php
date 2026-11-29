@@ -11,6 +11,7 @@ use App\Models\Division;
 use App\Models\PayrollGroup;
 use App\Models\PlacementCategory;
 use App\Models\PlacementObject;
+use App\Models\PositionAssignment;
 use App\Models\SubUnit;
 use App\Services\Dashboard\DashboardWidgets;
 use App\Services\Dashboard\Dimensions;
@@ -92,13 +93,18 @@ class DashboardController extends Controller
     /**
      * Pilihan filter dashboard & analitik
      *
-     * Admin Sub Unit: pilihan sub unit hanya sub unitnya sendiri.
+     * Admin Sub Unit: pilihan sub unit = sub unitnya sendiri + sub unit jabatan berjalan karyawan yang dikelola.
      */
     public function filterOptions(SubUnitAccess $access): JsonResponse
     {
         return ApiResponse::success([
             'sub_units' => SubUnit::query()
-                ->when($access->isLimited(), fn ($query) => $query->whereKey($access->subUnitId))
+                ->when($access->isLimited(), fn ($query) => $query->where(fn ($inner) => $inner
+                    ->whereKey($access->subUnitId)
+                    ->orWhereIn('id', $access->scopeEmployeeColumn(
+                        PositionAssignment::query()->active()->select('sub_unit_id'),
+                        'employee_id',
+                    ))))
                 ->orderBy('name')
                 ->get(['id', 'name']),
             'divisions' => Division::query()->orderBy('name')->get(['id', 'name']),

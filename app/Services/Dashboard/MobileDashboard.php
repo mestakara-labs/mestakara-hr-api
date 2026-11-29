@@ -16,8 +16,6 @@ use App\Models\User;
 use App\Support\LocalTime;
 use App\Support\SubUnitAccess;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Blok APLIKASI MOBILE di dashboard (Bagian E), bulan berjalan, ikut cakupan sub unit akun:
@@ -76,12 +74,6 @@ class MobileDashboard
             return $query;
         }
 
-        return $query->whereExists(fn (QueryBuilder $assignment) => $assignment->select(DB::raw(1))
-            ->from('position_assignments')
-            ->whereColumn('position_assignments.employee_id', 'attendance_events.employee_id')
-            ->where('position_assignments.sub_unit_id', $this->access->subUnitId)
-            ->whereColumn('position_assignments.start_date', '<=', 'attendance_events.work_date')
-            ->where(fn (QueryBuilder $end) => $end->whereNull('position_assignments.end_date')
-                ->orWhereColumn('position_assignments.end_date', '>=', 'attendance_events.work_date')));
+        return $this->access->scopeEmployeeColumn($query, 'attendance_events.employee_id');
     }
 }

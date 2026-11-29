@@ -93,12 +93,10 @@ class AttendanceRecords
             $query->where('r.employee_id', $filters['employee_id']);
         }
 
-        $subUnitId = $filters['sub_unit_id'] ?? ($this->access()->isLimited() ? $this->access()->subUnitId : null);
-        if ($subUnitId !== null) {
-            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $subUnitId));
-        }
-        if ($this->access()->isLimited() && $subUnitId !== $this->access()->subUnitId) {
-            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $this->access()->subUnitId));
+        // Admin Sub Unit: hanya karyawan dikelola (semua tanggal); filter sub unit hanya menyaring di dalamnya.
+        $this->access()->scopeEmployeeColumn($query, 'r.employee_id');
+        if (filled($filters['sub_unit_id'] ?? null)) {
+            $this->whereAssignment($query, fn (Builder $assignment) => $assignment->where('pa.sub_unit_id', $filters['sub_unit_id']));
         }
         if (filled($filters['division_id'] ?? null)) {
             $this->whereAssignment($query, fn (Builder $assignment) => $assignment

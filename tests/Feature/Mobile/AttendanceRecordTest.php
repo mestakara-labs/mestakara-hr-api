@@ -137,12 +137,13 @@ class AttendanceRecordTest extends TestCase
             ->assertJsonPath('data.ranking.most_late.0.late_count', 1);
     }
 
-    public function test_sub_unit_admin_sees_only_own_sub_unit_and_export_works(): void
+    public function test_sub_unit_admin_sees_only_managed_employees_and_export_works(): void
     {
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($this->kertamanah)->create(), $this->siti));
 
         $this->getJson('/api/v1/attendance-records?'.self::RANGE)->assertOk()->assertJsonPath('data.meta.total', 3);
-        $this->getJson('/api/v1/attendance-records?'.self::RANGE."&sub_unit_id={$this->malabar->id}")->assertForbidden();
+        // Filter sub unit lain hanya menyaring (Budi di Malabar tidak dikelola).
+        $this->getJson('/api/v1/attendance-records?'.self::RANGE."&sub_unit_id={$this->malabar->id}")->assertOk()->assertJsonPath('data.meta.total', 0);
         $this->getJson('/api/v1/attendance-records?date_from=2026-11-04&date_to=2026-11-02')->assertStatus(422);
 
         $response = $this->get('/api/v1/attendance-records/export?'.self::RANGE)->assertOk();

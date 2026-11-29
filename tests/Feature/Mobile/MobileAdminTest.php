@@ -59,6 +59,8 @@ class MobileAdminTest extends TestCase
         ]);
 
         $this->sri = $this->mobileAccount($sriEmployee, ['role' => UserRole::AdminSubUnit, 'sub_unit_id' => $this->kertamanah->id]);
+        // Sri mengelola karyawan Kertamanah (termasuk dirinya).
+        $this->manageEmployees($this->sri, $sriEmployee, $this->andi, $this->rina);
         $this->hendra = $this->mobileAccount($hendraEmployee, ['role' => UserRole::Superadmin]);
         $this->andiAccount = $this->mobileAccount($this->andi);
     }

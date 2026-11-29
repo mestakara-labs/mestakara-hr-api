@@ -6,7 +6,6 @@ use App\Services\Dashboard\DashboardFilters;
 use App\Services\Dashboard\DashboardPeriod;
 use App\Services\Dashboard\Dimensions;
 use App\Support\DataPeriod;
-use App\Support\SubUnitAccess;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Validator;
@@ -70,15 +69,6 @@ class DashboardRequest extends FormRequest
                 $validator->errors()->add('from', 'Rentang periode maksimal '.DashboardPeriod::MAX_MONTHS.' bulan');
             }
         }];
-    }
-
-    /**
-     * Admin Sub Unit yang menyaring ke sub unit lain (filters[sub_unit][]=id lain) ditolak 403.
-     * Datanya sendiri sudah otomatis tersaring ke sub unitnya (lihat WorkforceFacts & PayrollMonths).
-     */
-    protected function passedValidation(): void
-    {
-        app(SubUnitAccess::class)->ensureSubUnits(array_map('strval', (array) ($this->input('filters.sub_unit') ?? [])));
     }
 
     public function period(): DashboardPeriod

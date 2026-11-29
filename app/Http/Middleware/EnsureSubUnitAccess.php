@@ -13,11 +13,11 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Middleware "sub-unit": menolak (403) Admin Sub Unit yang membuka data di luar sub unitnya lewat alamat,
- * mis. GET /employees/{id} karyawan sub unit lain. Diperiksa dari model di parameter route:
+ * Middleware "sub-unit": menolak (403) Admin Sub Unit yang membuka data di luar cakupannya lewat alamat,
+ * mis. GET /employees/{id} karyawan yang tidak dikelolanya. Diperiksa dari model di parameter route:
  *
- *   {employee}            karyawan terlihat (?period kalau dikirim, selain itu hari ini) — lihat SubUnitAccess
- *   {positionAssignment}  karyawan pemilik penugasan terlihat
+ *   {employee}            karyawan termasuk karyawan dikelola — lihat SubUnitAccess
+ *   {positionAssignment}  karyawan pemilik penugasan termasuk karyawan dikelola
  *   {work_group}          regu milik sub unitnya
  *   {schedule_period}     jadwal milik sub unitnya (schedule_periods.sub_unit_id)
  *   {schedule}            sel jadwal dari jadwal milik sub unitnya

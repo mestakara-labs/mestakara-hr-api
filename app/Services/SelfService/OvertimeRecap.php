@@ -327,6 +327,7 @@ class OvertimeRecap
             ->when($filters['date_from'] ?? null, fn (Builder $query, string $from) => $query->whereDate('date', '>=', $from))
             ->when($filters['date_to'] ?? null, fn (Builder $query, string $to) => $query->whereDate('date', '<=', $to))
             ->when($filters['employee_id'] ?? null, fn (Builder $query, string $id) => $query->where('employee_id', $id))
+            ->when(($filters['managed_employee_ids'] ?? null) !== null, fn (Builder $query) => $query->whereIn('employee_id', $filters['managed_employee_ids']))
             ->when($filters['sub_unit_id'] ?? null, fn (Builder $query, string $id) => $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa->where('pa.sub_unit_id', $id)))
             ->when($filters['division_id'] ?? null, fn (Builder $query, string $id) => $this->whereAssignment($query, fn (QueryBuilder $pa) => $pa
                 ->whereIn('pa.position_id', DB::table('positions')->select('id')->where('division_id', $id))))
@@ -454,7 +455,7 @@ class OvertimeRecap
     private function payrollRows(string $month, bool $locked): array
     {
         return $this->payrollRows[$month] ??= $this->cache->remember(
-            'payroll', $month, app(SubUnitAccess::class)->subUnitId ?? 'all', $locked,
+            'payroll', $month, app(SubUnitAccess::class)->cacheScope(), $locked,
             fn () => PayrollData::rowsOnly(new AttendancePeriod($month), $locked),
         );
     }
@@ -518,6 +519,7 @@ class OvertimeRecap
 
         return Employee::query()
             ->where('active_status', '!=', EmployeeActiveStatus::Pending->value)
+            ->when(($filters['managed_employee_ids'] ?? null) !== null, fn ($query) => $query->whereKey($filters['managed_employee_ids']))
             ->when(($filters['employment_status'] ?? []) !== [], fn ($query) => $query->whereIn('employment_status', (array) $filters['employment_status']))
             ->whereHas('assignments', fn ($assignment) => $assignment
                 ->whereDate('start_date', '<=', $to->toDateString())
@@ -527,13 +529,10 @@ class OvertimeRecap
             ->get(['id', 'employment_status']);
     }
 
-    /** Admin Sub Unit selalu dibatasi ke sub unitnya (filter sub unit lain = 403 di request). */
+    /** Admin Sub Unit selalu dibatasi ke karyawan dikelola (filter sub unit hanya menyaring di dalamnya). */
     private function scoped(array $filters): array
     {
-        $access = app(SubUnitAccess::class);
-        if ($access->isLimited()) {
-            $filters['sub_unit_id'] = $access->subUnitId;
-        }
+        $filters['managed_employee_ids'] = app(SubUnitAccess::class)->managedEmployeeIds();
 
         return $filters;
     }

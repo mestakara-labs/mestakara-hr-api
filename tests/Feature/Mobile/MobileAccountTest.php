@@ -114,12 +114,13 @@ class MobileAccountTest extends TestCase
         $this->assertStringContainsString('Akun & Perangkat - 2026-11-20.xlsx', (string) $response->headers->get('Content-Disposition'));
     }
 
-    public function test_sub_unit_admin_exports_only_own_sub_unit_accounts(): void
+    public function test_sub_unit_admin_exports_only_managed_accounts(): void
     {
         Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
 
+        // Filter sub unit lain hanya menyaring di dalam karyawan dikelola (tidak 403).
         $this->get('/api/v1/mobile-accounts/export')->assertOk();
-        $this->get("/api/v1/mobile-accounts/export?sub_unit_id={$this->malabar->id}")->assertForbidden();
+        $this->get("/api/v1/mobile-accounts/export?sub_unit_id={$this->malabar->id}")->assertOk();
     }
 
     public function test_create_account_copies_identifiers_and_is_audited_as_mobile_account(): void
@@ -227,16 +228,17 @@ class MobileAccountTest extends TestCase
         $this->assertTrue(AuditLog::query()->where('entity_type', 'akun-mobile')->where('action', 'diubah')->exists());
     }
 
-    public function test_sub_unit_admin_sees_and_helps_only_own_sub_unit(): void
+    public function test_sub_unit_admin_sees_and_helps_only_managed_employees(): void
     {
-        $own = $this->mobileAccount($this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Milik Sendiri']));
-        $other = $this->mobileAccount($this->employeeWithAssignment($this->malabar, attributes: ['name' => 'Sub Unit Lain']));
-        Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
+        $own = $this->mobileAccount($this->employeeWithAssignment($this->malabar, attributes: ['name' => 'Dikelola']));
+        $other = $this->mobileAccount($this->employeeWithAssignment($this->kertamanah, attributes: ['name' => 'Tidak Dikelola']));
+        Sanctum::actingAs($this->manageEmployees(User::factory()->subUnitAdmin($this->kertamanah)->create(), $own->employee_id));
 
+        // Karyawan dikelola di sub unit lain tetap terlihat; karyawan sub unit sendiri yang tidak dikelola tidak.
         $this->getJson('/api/v1/mobile-accounts')
             ->assertOk()
             ->assertJsonPath('data.meta.total', 1)
-            ->assertJsonPath('data.items.0.employee.name', 'Milik Sendiri');
+            ->assertJsonPath('data.items.0.employee.name', 'Dikelola');
 
         $this->postJson("/api/v1/mobile-accounts/{$own->id}/revoke-tokens")->assertOk();
         $this->postJson("/api/v1/mobile-accounts/{$other->id}/revoke-tokens")->assertForbidden();

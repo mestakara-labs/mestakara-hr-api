@@ -99,11 +99,14 @@ class OvertimeRules
             : null;
     }
 
-    /** Pesan PERINGATAN untuk tanggal berkode L atau tanpa kode di daftar hadir, atau null. */
-    public static function dayCodeWarning(?string $code): ?string
+    /**
+     * Pesan PERINGATAN untuk tanggal berkode L atau tanpa kode di daftar hadir, atau null.
+     * $hasAttendanceList false (Karyawan Tetap & PKWT, tidak punya daftar hadir): tanggal tanpa kode tidak diperingatkan.
+     */
+    public static function dayCodeWarning(?string $code, bool $hasAttendanceList = true): ?string
     {
         return match ($code) {
-            null => 'Tanggal ini belum berkode di daftar hadir',
+            null => $hasAttendanceList ? 'Tanggal ini belum berkode di daftar hadir' : null,
             AttendanceCode::DayOff->value => 'Tanggal ini berkode L (Libur) di daftar hadir',
             default => null,
         };

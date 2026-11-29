@@ -97,7 +97,7 @@ class OvertimeImportChecker
             $code = $codes[$entry['employee_id']][$entry['date']] ?? null;
             if ($error = OvertimeRules::dayCodeError($code)) {
                 $this->add($rows[$index], 'errors', 'Tanggal', $error);
-            } elseif ($warning = OvertimeRules::dayCodeWarning($code)) {
+            } elseif ($warning = OvertimeRules::dayCodeWarning($code, $category->isDailyWage())) {
                 $this->add($rows[$index], 'warnings', 'Tanggal', $warning);
             }
         }

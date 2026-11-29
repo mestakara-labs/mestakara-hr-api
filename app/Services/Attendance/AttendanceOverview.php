@@ -104,6 +104,7 @@ class AttendanceOverview
         }
 
         $rules = OvertimeRules::make();
+        $hasAttendanceList = $category->isDailyWage();
 
         return $all
             ->filter(fn (OvertimeEntry $entry) => $entry->overtime_type === $type && $period->contains($entry->date)
@@ -111,12 +112,12 @@ class AttendanceOverview
                 // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
                 && (! $this->access->isLimited() || ($employees->get($entry->employee_id)?->canAccessOn($entry->date->toDateString()) ?? false)))
             ->sortBy(fn (OvertimeEntry $entry) => [$entry->date->toDateString(), $entry->employee->name, $entry->start_time])
-            ->map(function (OvertimeEntry $entry) use ($employees, $codes, $perEmployee, $rules) {
+            ->map(function (OvertimeEntry $entry) use ($employees, $codes, $perEmployee, $rules, $hasAttendanceList) {
                 $date = $entry->date->toDateString();
                 $item = $employees->get($entry->employee_id);
                 $code = $codes[$entry->employee_id][$date] ?? null;
                 $warnings = $rules->limitWarnings($perEmployee[$entry->employee_id], $date);
-                if ($message = OvertimeRules::dayCodeError($code) ?? OvertimeRules::dayCodeWarning($code)) {
+                if ($message = OvertimeRules::dayCodeError($code) ?? OvertimeRules::dayCodeWarning($code, $hasAttendanceList)) {
                     $warnings[] = $message;
                 }
 

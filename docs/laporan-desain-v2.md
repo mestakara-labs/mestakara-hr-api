@@ -380,6 +380,8 @@ Sumber: `web/docs/prompt-backend-role-dikelola.md`. Keputusan pemilik di luar dr
   `conflict_count` 0, `warnings` [], total lembur tetap terisi. Setiap item (semua kategori) membawa `nik`.
 - Baris lembur membawa `employee.employment_status` dan `employee.nik` (semua kategori). Rekap lembur: `cost` per baris
   dan `total_cost` per karyawan = null untuk Tetap & PKWT.
+- Tetap & PKWT tidak punya daftar hadir: peringatan "Tanggal ini belum berkode di daftar hadir" tidak muncul untuk lembur
+  mereka (`warnings` overtime-entries & preview/impor). Casual & Daily Worker tetap.
 
 **E. Jenis upah dan ekspor**
 

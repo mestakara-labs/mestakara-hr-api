@@ -158,7 +158,7 @@ class EmployeeCategoryImportTest extends TestCase
 
         $rows = $this->preview($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertOk()->json('data.rows');
 
-        $this->assertSame([[], '0012345', 'Tono'], [$rows[0]['errors'], $rows[0]['nik'], $rows[0]['name']]);
+        $this->assertSame(['benar', [], '0012345', 'Tono'], [$rows[0]['status'], $rows[0]['warnings'], $rows[0]['nik'], $rows[0]['name']]);
         $this->assertSame(['NIK' => 'NIK wajib diisi'], $this->messages($rows[1]));
         $this->assertSame(['NIK' => 'NIK 12345 tidak ditemukan'], $this->messages($rows[2]));
         $this->assertSame(['NIK' => 'NIK 7761 tidak ditemukan'], $this->messages($rows[3]));
@@ -289,7 +289,7 @@ class EmployeeCategoryImportTest extends TestCase
     {
         $tono = $this->permanent('Tono', '0012345', 'Karyawan Tetap');
         $this->storeCode($tono, '2026-10-02', 'K');   // Tetap & PKWT tidak punya daftar hadir: tidak dihitung
-        $this->storeOvertime($tono, '2026-10-02', '17:00', '19:00');
+        $this->storeOvertime($tono, '2026-10-03', '17:00', '19:00');
 
         $items = $this->getJson('/api/v1/attendance-summaries?period=2026-10&employee_category=permanent_pkwt')->assertOk()->json('data');
 
@@ -301,6 +301,7 @@ class EmployeeCategoryImportTest extends TestCase
 
         $list = $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=permanent_pkwt')->assertOk()->json('data');
         $this->assertSame('0012345', $list[0]['employee']['nik']);
+        $this->assertSame([], $list[0]['warnings']);   // Tetap & PKWT tanpa daftar hadir: tanggal tanpa kode tidak diperingatkan
     }
 
     private function permanent(string $name, ?string $nik, string $status): Employee

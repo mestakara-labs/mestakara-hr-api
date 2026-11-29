@@ -28,7 +28,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  *
  *   - sudah terisi lembur jenis itu yang tersimpan, ditambah baris kosong BERUMUS untuk lembur baru
  *   - identitas (nama, jabatan, status, sub unit, kode afd, objek, kelompok upah, cost center & uraiannya)
- *     = VLOOKUP No. Registrasi ke sheet tersembunyi "Data Karyawan"; Durasi = MOD(selesai − mulai; 1)
+ *     = VLOOKUP No. Registrasi (Tetap & PKWT: NIK) ke sheet tersembunyi "Data Karyawan"; Durasi = MOD(selesai − mulai; 1)
  *     (lembur lewat tengah malam terhitung benar). Catatan: baris kosong berumus ikut diurutkan, jadi saat
  *     diurutkan A–Z baris kosong berada di atas (keputusan pengguna)
  *   - semua sel baris data TIDAK dikunci, termasuk kolom abu-abu berumus: boleh diedit (isiannya tidak dibaca saat
@@ -58,12 +58,12 @@ class OvertimeTemplateWorkbook
 
         $this->writeHeader($sheet, $period, $type, $category, $lastColumn);
         TemplateFilterRow::apply($sheet, OvertimeLayout::FILTER_ROW, OvertimeLayout::HEADER_ROW, $lastColumn);
-        $this->writeRows($sheet, $entries->values(), $lastRow);
+        $this->writeRows($sheet, $category, $entries->values(), $lastRow);
         $this->styleBody($sheet, $period, $lastColumn, $lastRow);
-        $this->writeDataSheet($spreadsheet, $employees);
+        $this->writeDataSheet($spreadsheet, $category, $employees);
         $this->writeListSheet($spreadsheet, $period, $type);
-        $this->writeGuideSheet($spreadsheet, $type);
-        TemplateRecapSheet::overtime($spreadsheet, $period, OvertimeLayout::sheetTitle($type), $employees);   // sheet ke-2
+        $this->writeGuideSheet($spreadsheet, $type, $category);
+        TemplateRecapSheet::overtime($spreadsheet, $period, OvertimeLayout::sheetTitle($type), $category, $employees);   // sheet ke-2
 
         $sheet->setAutoFilter('A'.OvertimeLayout::FILTER_ROW.":{$lastColumn}{$lastRow}");
         $sheet->freezePane(Coordinate::stringFromColumnIndex(Coordinate::columnIndexFromString(OvertimeLayout::LAST_FROZEN_COLUMN) + 1).$first);
@@ -91,8 +91,8 @@ class OvertimeTemplateWorkbook
 
         $header = OvertimeLayout::HEADER_ROW;
         $headerEnd = OvertimeLayout::HEADER_END_ROW;
-        foreach (OvertimeLayout::COLUMNS as [$letter, $label, $width]) {
-            $sheet->setCellValue("{$letter}{$header}", $label);
+        foreach (OvertimeLayout::COLUMNS as $key => [$letter, $label, $width]) {
+            $sheet->setCellValue("{$letter}{$header}", $key === 'registration_number' ? OvertimeLayout::keyLabel($category) : $label);
             $sheet->mergeCells("{$letter}{$header}:{$letter}{$headerEnd}");
             $sheet->getColumnDimension($letter)->setWidth($width);
         }
@@ -109,12 +109,12 @@ class OvertimeTemplateWorkbook
      *
      * @param  Collection<int, OvertimeEntry>  $entries
      */
-    private function writeRows(Worksheet $sheet, Collection $entries, int $lastRow): void
+    private function writeRows(Worksheet $sheet, EmployeeCategory $category, Collection $entries, int $lastRow): void
     {
         $registration = OvertimeLayout::letter('registration_number');
         $start = OvertimeLayout::letter('start_time');
         $end = OvertimeLayout::letter('end_time');
-        $data = "'".OvertimeLayout::DATA_SHEET_TITLE."'!\$A:\$".Coordinate::stringFromColumnIndex(count($this->dataColumns()));
+        $data = "'".OvertimeLayout::DATA_SHEET_TITLE."'!\$A:\$".Coordinate::stringFromColumnIndex(count($this->dataColumns($category)));
 
         for ($row = OvertimeLayout::FIRST_DATA_ROW; $row <= $lastRow; $row++) {
             $key = "{$registration}{$row}";
@@ -122,8 +122,8 @@ class OvertimeTemplateWorkbook
             $this->setFormula($sheet, OvertimeLayout::letter('no').$row, "=IF({$key}=\"\",\"\",ROW()-".(OvertimeLayout::FIRST_DATA_ROW - 1).')');
             foreach (OvertimeLayout::COLUMNS as $column => [$letter, , , $lookup]) {
                 if ($lookup !== null) {
-                    $notFound = $column === 'name' ? '"No. Registrasi tidak ditemukan"' : '""';
-                    // {$key}&"" = No. Registrasi sebagai teks (angka yang diketik tetap ketemu).
+                    $notFound = $column === 'name' ? '"'.OvertimeLayout::keyLabel($category).' tidak ditemukan"' : '""';
+                    // {$key}&"" = No. Registrasi / NIK sebagai teks (angka yang diketik tetap ketemu).
                     $this->setFormula($sheet, "{$letter}{$row}", "=IF({$key}=\"\",\"\",IFERROR(VLOOKUP({$key}&\"\",{$data},{$lookup},FALSE),{$notFound}))");
                 }
             }
@@ -133,8 +133,9 @@ class OvertimeTemplateWorkbook
             if ($entry === null) {
                 continue;
             }
-            if ($entry->employee->registration_number !== null) {
-                $sheet->setCellValueExplicit($key, $entry->employee->registration_number, DataType::TYPE_STRING);
+            $employeeKey = OvertimeLayout::keyOf($entry->employee, $category);
+            if ($employeeKey !== null) {
+                $sheet->setCellValueExplicit($key, $employeeKey, DataType::TYPE_STRING);
             }
             $sheet->setCellValue(OvertimeLayout::letter('date').$row, ExcelDate::PHPToExcel($entry->date));
             $sheet->setCellValue("{$start}{$row}", $this->timeFraction($entry->start_time));
@@ -184,25 +185,26 @@ class OvertimeTemplateWorkbook
     }
 
     /**
-     * Sheet tersembunyi "Data Karyawan": No. Registrasi + identitas sesuai urutan VLOOKUP di OvertimeLayout::COLUMNS.
+     * Sheet tersembunyi "Data Karyawan": No. Registrasi (Tetap & PKWT: NIK) + identitas sesuai urutan VLOOKUP di OvertimeLayout::COLUMNS.
      *
      * @param  Collection<string, PeriodEmployee>  $employees
      */
-    private function writeDataSheet(Spreadsheet $spreadsheet, Collection $employees): void
+    private function writeDataSheet(Spreadsheet $spreadsheet, EmployeeCategory $category, Collection $employees): void
     {
         $sheet = $spreadsheet->createSheet()->setTitle(OvertimeLayout::DATA_SHEET_TITLE);
         $sheet->setSheetState(Worksheet::SHEETSTATE_HIDDEN);
-        foreach ($this->dataColumns() as $index => $title) {
+        foreach ($this->dataColumns($category) as $index => $title) {
             $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1).'1', $title);
         }
 
         $row = 2;
         foreach ($employees as $item) {
-            if ($item->employee->registration_number === null) {
+            $employeeKey = OvertimeLayout::keyOf($item->employee, $category);
+            if ($employeeKey === null) {
                 continue;
             }
             $values = [
-                $item->employee->registration_number,
+                $employeeKey,
                 $item->employee->name,
                 $item->positionTitle(),
                 $item->employee->employment_status,
@@ -220,10 +222,10 @@ class OvertimeTemplateWorkbook
         }
     }
 
-    /** @return list<string> judul kolom sheet "Data Karyawan" (kolom 1 = No. Registrasi, lalu sesuai nomor VLOOKUP) */
-    private function dataColumns(): array
+    /** @return list<string> judul kolom sheet "Data Karyawan" (kolom 1 = No. Registrasi / NIK, lalu sesuai nomor VLOOKUP) */
+    private function dataColumns(EmployeeCategory $category): array
     {
-        $titles = [1 => 'No. Registrasi'];
+        $titles = [1 => OvertimeLayout::keyLabel($category)];
         foreach (OvertimeLayout::COLUMNS as [, $label, , $lookup]) {
             if ($lookup !== null) {
                 $titles[$lookup] = rtrim($label, '*');
@@ -244,7 +246,7 @@ class OvertimeTemplateWorkbook
         $sheet->setCellValueExplicit(OvertimeLayout::TYPE_CELL, $type->value, DataType::TYPE_STRING);
     }
 
-    private function writeGuideSheet(Spreadsheet $spreadsheet, AttendanceImportType $type): void
+    private function writeGuideSheet(Spreadsheet $spreadsheet, AttendanceImportType $type, EmployeeCategory $category): void
     {
         $settings = OvertimeSetting::current();
         $sheet = $spreadsheet->createSheet(1)->setTitle(OvertimeLayout::GUIDE_SHEET_TITLE);
@@ -253,7 +255,9 @@ class OvertimeTemplateWorkbook
             'PETUNJUK PENGISIAN '.mb_strtoupper(OvertimeLayout::sheetTitle($type)),
             '',
             '1. Satu baris = satu karyawan, satu tanggal, satu rentang jam. Boleh lebih dari satu baris per tanggal asal jamnya tidak tumpang tindih.',
-            '2. Isi No. Registrasi (karyawan Casual & DW aktif yang punya No. Registrasi). Kolom bertanda * (nama, jabatan, status, sub unit,',
+            OvertimeLayout::usesNik($category)
+                ? '2. Isi NIK (karyawan Tetap & PKWT aktif yang punya NIK). Kolom bertanda * (nama, jabatan, status, sub unit,'
+                : '2. Isi No. Registrasi (karyawan Casual & DW aktif yang punya No. Registrasi). Kolom bertanda * (nama, jabatan, status, sub unit,',
             '   kode afd, objek, kelompok upah, cost center, uraian cost center, durasi) terisi otomatis; boleh diubah, tetapi tidak dibaca saat unggah.',
             '   Baris boleh disisipkan, disembunyikan, atau dihapus (klik kanan nomor baris).',
             '3. Tanggal format DD/MM/YYYY dalam periode. Jam format HH:MM (17:00 atau 17.00). Jam selesai lebih kecil dari jam mulai = lewat tengah malam.',

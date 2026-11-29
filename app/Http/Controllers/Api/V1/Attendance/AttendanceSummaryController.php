@@ -11,8 +11,9 @@ use Illuminate\Http\JsonResponse;
 /**
  * Tab Daftar Hadir: ringkasan absensi per karyawan kategori itu (Casual / Daily Worker) yang aktif dalam periode.
  *
- *   GET /attendance-summaries?period=YYYY-MM&employee_category=casual|daily_worker
- *   (Daily Worker: regular_overtime terisi, dw_overtime selalu 0)
+ *   GET /attendance-summaries?period=YYYY-MM&employee_category=casual|daily_worker|permanent_pkwt
+ *   (Daily Worker: regular_overtime terisi, dw_overtime selalu 0. Tetap & PKWT tidak punya daftar hadir: dipakai
+ *   sebagai pilihan karyawan Tambah Lembur; jumlah kode & blank_days 0, tanpa peringatan, hanya total lembur.)
  */
 class AttendanceSummaryController extends Controller
 {

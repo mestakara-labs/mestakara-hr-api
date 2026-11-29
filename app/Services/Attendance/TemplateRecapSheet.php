@@ -147,11 +147,11 @@ class TemplateRecapSheet
 
     /**
      * Rekap template Lembur Reguler / Lembur DW (sheet data: OvertimeLayout). Satu baris per karyawan yang punya
-     * No. Registrasi (sama dengan sheet "Data Karyawan").
+     * No. Registrasi (Tetap & PKWT: NIK), sama dengan sheet "Data Karyawan".
      *
      * @param  Collection<int, PeriodEmployee>  $employees
      */
-    public static function overtime(Spreadsheet $spreadsheet, AttendancePeriod $period, string $dataSheetTitle, Collection $employees): void
+    public static function overtime(Spreadsheet $spreadsheet, AttendancePeriod $period, string $dataSheetTitle, EmployeeCategory $category, Collection $employees): void
     {
         $settings = OvertimeSetting::current();
         $dates = $period->dates();
@@ -164,7 +164,7 @@ class TemplateRecapSheet
         $step = max((int) $settings->rounding, 1);
 
         $columns = [
-            'A' => ['No', 5, false], 'B' => ['No. Registrasi', 14, false], 'C' => ['Nama', 30, false],
+            'A' => ['No', 5, false], 'B' => [OvertimeLayout::keyLabel($category), 18, false], 'C' => ['Nama', 30, false],
             'D' => ['Jabatan', 26, false], 'E' => ['Kelompok Upah', 18, false], 'F' => ['Gaji Pokok', 13, true],
             'G' => ['Tarif / Jam', 11, true], 'H' => ['Total Jam', 10, false], 'I' => ['Total Uang Lembur', 16, true],
             'J' => ['Keterangan', 26, false],
@@ -184,10 +184,10 @@ class TemplateRecapSheet
             $columns);
 
         $row = self::FIRST_DATA_ROW;
-        foreach ($employees->filter(fn (PeriodEmployee $item) => $item->employee->registration_number !== null)->values() as $index => $item) {
+        foreach ($employees->filter(fn (PeriodEmployee $item) => OvertimeLayout::keyOf($item->employee, $category) !== null)->values() as $index => $item) {
             $scheme = $item->scheme;
             $sheet->setCellValue("A{$row}", $index + 1);
-            self::text($sheet, "B{$row}", $item->employee->registration_number);
+            self::text($sheet, "B{$row}", OvertimeLayout::keyOf($item->employee, $category));
             self::text($sheet, "C{$row}", $item->employee->name);
             self::text($sheet, "D{$row}", $item->positionTitle());
             self::text($sheet, "E{$row}", $item->payrollGroupName());

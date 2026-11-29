@@ -368,11 +368,18 @@ Sumber: `web/docs/prompt-backend-role-dikelola.md`. Keputusan pemilik di luar dr
   `lembur_reguler`. `daftar_hadir` → 422 "Karyawan Tetap & PKWT hanya untuk Lembur Reguler"; `lembur_dw` → 422 "Lembur DW
   hanya untuk karyawan Casual". Status unggahan: `sections` hanya `lembur_reguler`.
 - Template: "Template Lembur Reguler Karyawan Tetap & PKWT - <Bulan Tahun>.xlsx", judul "LEMBUR REGULER KARYAWAN TETAP &
-  PKWT — ...". Kolom sama dengan Lembur Reguler.
-- Pesan kategori salah: "Kategori karyawan harus Casual, Daily Worker, atau Tetap & PKWT". `/attendance-summaries` dan
-  ekspor Daftar Upah tetap hanya `casual|daily_worker` ("Kategori karyawan harus Casual atau Daily Worker").
-- Baris lembur sudah membawa `employee.employment_status`. Rekap lembur: `cost` per baris dan `total_cost` per karyawan =
-  null untuk Tetap & PKWT.
+  PKWT — ...". Kolom sama dengan Lembur Reguler, kecuali kolom B (D1, 30 Nov):
+  - Kolom B berjudul **"NIK"** dan berisi NIK (sel teks, nol di depan tetap). Sheet "Data Karyawan" & Rekap juga memakai
+    NIK; karyawan tanpa NIK tidak dimuat.
+  - Preview / impor mencocokkan baris lewat NIK. Error per baris dengan `column: "NIK"`: "NIK wajib diisi",
+    "NIK <nilai> tidak ditemukan", NIK karyawan kategori lain → "<Kategori> — unggah di tab <Kategori>".
+  - Setiap baris hasil preview (semua kategori) membawa `nik` dan `registration_number` milik karyawan yang cocok.
+- Pesan kategori salah: "Kategori karyawan harus Casual, Daily Worker, atau Tetap & PKWT". Ekspor Daftar Upah tetap hanya
+  `casual|daily_worker` ("Kategori karyawan harus Casual atau Daily Worker").
+- `/attendance-summaries` menerima `permanent_pkwt` (D1, pilihan karyawan Tambah Lembur): `codes` semua 0, `blank_days` 0,
+  `conflict_count` 0, `warnings` [], total lembur tetap terisi. Setiap item (semua kategori) membawa `nik`.
+- Baris lembur membawa `employee.employment_status` dan `employee.nik` (semua kategori). Rekap lembur: `cost` per baris
+  dan `total_cost` per karyawan = null untuk Tetap & PKWT.
 
 **E. Jenis upah dan ekspor**
 

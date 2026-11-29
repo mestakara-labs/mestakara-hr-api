@@ -236,7 +236,7 @@ class AttendanceImportService
     {
         return $type === AttendanceImportType::AttendanceList
             ? $this->listChecker->check($period, $category, $this->listReader->rows($file, $period))
-            : $this->overtimeChecker->check($period, $type, $category, $this->overtimeReader->rows($file, $period, $type));
+            : $this->overtimeChecker->check($period, $type, $category, $this->overtimeReader->rows($file, $period, $type, $category));
     }
 
     /**

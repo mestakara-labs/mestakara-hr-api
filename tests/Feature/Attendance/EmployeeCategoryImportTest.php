@@ -9,6 +9,8 @@ use App\Models\OvertimeEntry;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use Tests\TestCase;
 
 /**
@@ -46,10 +48,9 @@ class EmployeeCategoryImportTest extends TestCase
             $this->getJson($url)->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
             $this->getJson("{$url}&employee_category=pkwt")->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
         }
-        // Ringkasan daftar hadir hanya untuk karyawan berupah harian.
-        foreach (['', '&employee_category=pkwt', '&employee_category=permanent_pkwt'] as $query) {
+        foreach (['', '&employee_category=pkwt'] as $query) {
             $this->getJson("/api/v1/attendance-summaries?period=2026-10{$query}")
-                ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
+                ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
         }
         $this->postJson('/api/v1/attendance-imports/preview', ['file' => $this->upload($this->template('daftar_hadir')), 'period' => '2026-10', 'type' => 'daftar_hadir'])
             ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
@@ -68,8 +69,8 @@ class EmployeeCategoryImportTest extends TestCase
 
     public function test_permanent_pkwt_only_has_regular_overtime_with_null_cost(): void
     {
-        $tetap = $this->casual('Tono', '9001', 'Karyawan Tetap');
-        $pkwt = $this->casual('Putri', '9002', 'Karyawan PKWT');
+        $tetap = $this->permanent('Tono', '0012345', 'Karyawan Tetap');
+        $pkwt = $this->permanent('Putri', '0098765', 'Karyawan PKWT');
 
         // Hanya tab Lembur Reguler; jenis lain = 422.
         $index = $this->getJson('/api/v1/attendance-imports?period=2026-10&employee_category=permanent_pkwt')->assertOk()->json('data');
@@ -85,18 +86,19 @@ class EmployeeCategoryImportTest extends TestCase
         $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
         $this->assertSame('LEMBUR REGULER KARYAWAN TETAP & PKWT — UNIT AGROWISATA — Periode: Oktober 2026', $file->getSheet(0)->getCell('A1')->getValue());
 
-        // Karyawan Casual di file Tetap & PKWT = salah; Tetap & PKWT tersimpan.
+        // Kolom B = NIK. Karyawan Casual (lewat NIK-nya) di file Tetap & PKWT = salah; Tetap & PKWT tersimpan.
+        $this->ani->update(['nik' => '0055555']);
         $this->setOvertimeRows($file, 'lembur_reguler', [
-            ['9001', '05/10/2026', '17:00', '19:00', 'Acara'],
-            ['9002', '06/10/2026', '17:00', '18:00', 'Acara'],
-            ['7761', '07/10/2026', '17:00', '18:00', 'Acara'],
+            ['0012345', '05/10/2026', '17:00', '19:00', 'Acara'],
+            ['0098765', '06/10/2026', '17:00', '18:00', 'Acara'],
+            ['0055555', '07/10/2026', '17:00', '18:00', 'Acara'],
         ]);
         $rows = $this->preview($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertOk()->json('data.rows');
-        $this->assertSame(['No. Registrasi' => 'Karyawan Casual — unggah di tab Karyawan Casual'], $this->messages($rows[2]));
+        $this->assertSame(['NIK' => 'Karyawan Casual — unggah di tab Karyawan Casual'], $this->messages($rows[2]));
         $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
         $this->setOvertimeRows($file, 'lembur_reguler', [
-            ['9001', '05/10/2026', '17:00', '19:00', 'Acara'],
-            ['9002', '06/10/2026', '17:00', '18:00', 'Acara'],
+            ['0012345', '05/10/2026', '17:00', '19:00', 'Acara'],
+            ['0098765', '06/10/2026', '17:00', '18:00', 'Acara'],
         ]);
         $this->import($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertCreated()->assertJsonPath('data.batch.employee_category', 'permanent_pkwt');
 
@@ -109,6 +111,66 @@ class EmployeeCategoryImportTest extends TestCase
         $this->assertNull($recap[$tetap->id]['total_cost']);
         $this->assertNull($recap[$pkwt->id]['total_cost']);
         $this->assertNull($this->getJson("/api/v1/overtime-recap/{$tetap->id}?date_from=2026-10-01&date_to=2026-10-31")->assertOk()->json('data.items.0.cost'));
+    }
+
+    public function test_permanent_pkwt_overtime_template_uses_nik(): void
+    {
+        $tono = $this->permanent('Tono', '0012345', 'Karyawan Tetap');
+        $this->permanent('Putri', '0098765', 'Karyawan PKWT');
+        $this->permanent('Tanpa NIK', null, 'Karyawan PKWT');   // tidak bisa diisi di template Tetap & PKWT
+        $this->storeOvertime($tono, '2026-10-03', '17:00', '19:00');
+
+        $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
+        $sheet = $file->getSheet(0);
+        $data = $file->getSheetByName('Data Karyawan');
+        $recap = $file->getSheetByName('Rekap');
+
+        // Kolom B = NIK (teks, nol di depan tetap); kolom lain & urutannya tetap.
+        $this->assertSame(['No', 'NIK', 'Nama*', 'Jabatan*'], array_map(fn (string $column) => $sheet->getCell("{$column}2")->getValue(), range('A', 'D')));
+        $this->assertSame(['Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi*', 'Uraian Pekerjaan'], array_map(fn (string $column) => $sheet->getCell("{$column}2")->getValue(), range('L', 'P')));
+        $this->assertSame('0012345', $sheet->getCell('B5')->getValue());
+        $this->assertSame(DataType::TYPE_STRING, $sheet->getCell('B5')->getDataType());
+        $this->assertSame(NumberFormat::FORMAT_TEXT, $sheet->getStyle('B205')->getNumberFormat()->getFormatCode());
+        $this->assertStringContainsString('"NIK tidak ditemukan"', $sheet->getCell('C5')->getValue());
+        $this->assertSame('NIK', $data->getCell('A1')->getValue());
+        $this->assertEqualsCanonicalizing(['0012345', '0098765'], [$data->getCell('A2')->getValue(), $data->getCell('A3')->getValue()]);
+        $this->assertNull($data->getCell('A4')->getValue());   // karyawan tanpa NIK tidak ada
+        $this->assertSame('NIK', $recap->getCell('B4')->getValue());
+        $this->assertStringContainsString('Isi NIK', $file->getSheetByName('Petunjuk')->getCell('A4')->getValue());
+
+        // Template Casual tetap memakai No. Registrasi.
+        $this->assertSame('No. Registrasi', $this->template('lembur_reguler')->getSheet(0)->getCell('B2')->getValue());
+    }
+
+    public function test_permanent_pkwt_preview_matches_rows_by_nik(): void
+    {
+        $this->permanent('Tono', '0012345', 'Karyawan Tetap');
+        $this->ani->update(['nik' => '0055555']);
+
+        $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
+        $this->setOvertimeRows($file, 'lembur_reguler', [
+            ['0012345', '05/10/2026', '17:00', '19:00', 'Acara'],   // benar
+            [null, '06/10/2026', '17:00', '18:00', 'Acara'],        // NIK kosong
+            ['12345', '07/10/2026', '17:00', '18:00', 'Acara'],     // nol di depan hilang = tidak ditemukan
+            ['7761', '08/10/2026', '17:00', '18:00', 'Acara'],      // No. Registrasi bukan NIK
+            ['0055555', '09/10/2026', '17:00', '18:00', 'Acara'],   // NIK karyawan Casual
+        ]);
+
+        $rows = $this->preview($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertOk()->json('data.rows');
+
+        $this->assertSame([[], '0012345', 'Tono'], [$rows[0]['errors'], $rows[0]['nik'], $rows[0]['name']]);
+        $this->assertSame(['NIK' => 'NIK wajib diisi'], $this->messages($rows[1]));
+        $this->assertSame(['NIK' => 'NIK 12345 tidak ditemukan'], $this->messages($rows[2]));
+        $this->assertSame(['NIK' => 'NIK 7761 tidak ditemukan'], $this->messages($rows[3]));
+        $this->assertSame(['NIK' => 'Karyawan Casual — unggah di tab Karyawan Casual'], $this->messages($rows[4]));
+        $this->assertSame('0055555', $rows[4]['nik']);
+        $this->assertSame('7761', $rows[4]['registration_number']);
+
+        // Pratinjau Casual tetap dicocokkan lewat No. Registrasi & ikut menyertakan nik.
+        $casual = $this->template('lembur_reguler');
+        $this->setOvertimeRows($casual, 'lembur_reguler', [['7761', '05/10/2026', '17:00', '19:00', 'Acara']]);
+        $row = $this->preview($casual, 'lembur_reguler')->assertOk()->json('data.rows.0');
+        $this->assertSame([[], '7761', '0055555'], [$row['errors'], $row['registration_number'], $row['nik']]);
     }
 
     public function test_index_has_sections_entry_counts_and_batches_per_category(): void
@@ -220,6 +282,30 @@ class EmployeeCategoryImportTest extends TestCase
 
         $casual = $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=casual')->assertOk()->json('data');
         $this->assertSame(['Ani'], array_column(array_column($casual, 'employee'), 'name'));
+        $this->assertArrayHasKey('nik', $casual[0]['employee']);
+    }
+
+    public function test_summaries_of_permanent_pkwt_list_employees_without_attendance_codes(): void
+    {
+        $tono = $this->permanent('Tono', '0012345', 'Karyawan Tetap');
+        $this->storeCode($tono, '2026-10-02', 'K');   // Tetap & PKWT tidak punya daftar hadir: tidak dihitung
+        $this->storeOvertime($tono, '2026-10-02', '17:00', '19:00');
+
+        $items = $this->getJson('/api/v1/attendance-summaries?period=2026-10&employee_category=permanent_pkwt')->assertOk()->json('data');
+
+        $this->assertSame(['Tono'], array_column($items, 'name'));
+        $this->assertSame('0012345', $items[0]['nik']);
+        $this->assertSame([0], array_values(array_unique($items[0]['codes'])));
+        $this->assertSame([0, 0, []], [$items[0]['blank_days'], $items[0]['conflict_count'], $items[0]['warnings']]);
+        $this->assertSame(120, $items[0]['regular_overtime']['minutes']);
+
+        $list = $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=permanent_pkwt')->assertOk()->json('data');
+        $this->assertSame('0012345', $list[0]['employee']['nik']);
+    }
+
+    private function permanent(string $name, ?string $nik, string $status): Employee
+    {
+        return Employee::factory()->active()->create(['name' => $name, 'employment_status' => $status, 'nik' => $nik, 'registration_number' => null]);
     }
 
     public function test_manual_dw_code_and_dw_overtime_are_rejected_for_daily_worker(): void

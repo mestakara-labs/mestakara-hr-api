@@ -135,6 +135,7 @@ class PeriodEmployee
         return [
             'id' => $this->employee->id,
             'registration_number' => $this->employee->registration_number,
+            'nik' => $this->employee->nik,
             'name' => $this->employee->name,
             'employment_status' => $this->employee->employment_status,
         ];

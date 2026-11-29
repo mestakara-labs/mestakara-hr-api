@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
 /**
  * MEMERIKSA file LEMBUR REGULER / LEMBUR DW (tanpa menyimpan). Per baris lembur:
  *
- *   SALAH       No. Registrasi tidak valid / bukan Casual-DW / kategori lain (unggah di tab kategorinya; Lembur DW hanya
+ *   SALAH       No. Registrasi (Tetap & PKWT: NIK) kosong / tidak ditemukan / bukan Casual-DW-Tetap & PKWT / kategori lain (unggah di tab kategorinya; Lembur DW hanya
  *               untuk Casual) / tidak aktif pada tanggal itu; tanggal kosong / di luar
  *               periode; jam kosong / format salah; durasi 0; uraian kosong; tumpang tindih dengan baris lain karyawan
  *               & tanggal yang sama di file, dengan lembur JENIS LAIN yang tersimpan, atau dengan lembur jenis SAMA
@@ -39,14 +39,16 @@ class OvertimeImportChecker
     public function __construct(private AttendanceEmployees $attendanceEmployees, private SubUnitAccess $access) {}
 
     /**
-     * @param  list<array{row: int, registration_number: ?string, date: mixed, start_time: mixed, end_time: mixed, description: ?string}>  $fileRows
+     * @param  list<array{row: int, registration_number: ?string, nik: ?string, date: mixed, start_time: mixed, end_time: mixed, description: ?string}>  $fileRows
      * @return array{rows: list<array>, summary: array<string, int>, entries: list<array>, conflicts: list<array>, replaced: int}
      */
     public function check(AttendancePeriod $period, AttendanceImportType $type, EmployeeCategory $category, array $fileRows): array
     {
         $overtimeType = self::overtimeType($type);
         $employees = $this->attendanceEmployees->forPeriod($period, $category);
-        $byRegistration = Employee::query()->whereNotNull('registration_number')->get(['id', 'registration_number', 'name', 'employment_status'])->keyBy('registration_number');
+        // Kunci pencocokan: No. Registrasi; template Tetap & PKWT memakai NIK.
+        $keyColumn = OvertimeLayout::usesNik($category) ? 'nik' : 'registration_number';
+        $byKey = Employee::query()->whereNotNull($keyColumn)->get(['id', 'nik', 'registration_number', 'name', 'employment_status'])->keyBy($keyColumn);
         $codes = $this->storedCodes($period);
         [$kept, $replaced] = $this->storedEntries($period, $overtimeType, $category, $this->attendanceEmployees->accessChecker($period));
         $outsideSubUnit = OutsideSubUnit::checker($this->access, $period);
@@ -56,10 +58,10 @@ class OvertimeImportChecker
         $parsed = [];   // index baris => lembur yang terbaca
         foreach ($fileRows as $index => $fileRow) {
             $result = [
-                'row' => $fileRow['row'], 'employee_id' => null, 'registration_number' => $fileRow['registration_number'], 'name' => null,
+                'row' => $fileRow['row'], 'employee_id' => null, 'registration_number' => $fileRow['registration_number'], 'nik' => $fileRow['nik'] ?? null, 'name' => null,
                 'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [], 'outside_sub_unit' => false,
             ];
-            $entry = $this->parseRow($result, $fileRow, $period, $overtimeType, $category, $employees, $byRegistration, $outsideSubUnit);
+            $entry = $this->parseRow($result, $fileRow, $period, $overtimeType, $category, $employees, $byKey, $keyColumn, $outsideSubUnit);
             if ($entry !== null) {
                 $parsed[$index] = $entry;
             }
@@ -154,31 +156,34 @@ class OvertimeImportChecker
      * Baca & periksa satu baris; hasilnya lembur yang terbaca, atau null kalau isinya salah.
      *
      * @param  Collection<string, PeriodEmployee>  $employees
-     * @param  Collection<string, Employee>  $byRegistration
+     * @param  Collection<string, Employee>  $byKey  karyawan per nilai kunci ($keyColumn: registration_number / nik)
      * @param  Closure(string): bool  $outsideSubUnit  lihat OutsideSubUnit::checker()
      */
-    private function parseRow(array &$result, array $fileRow, AttendancePeriod $period, OvertimeType $overtimeType, EmployeeCategory $category, Collection $employees, Collection $byRegistration, Closure $outsideSubUnit): ?array
+    private function parseRow(array &$result, array $fileRow, AttendancePeriod $period, OvertimeType $overtimeType, EmployeeCategory $category, Collection $employees, Collection $byKey, string $keyColumn, Closure $outsideSubUnit): ?array
     {
         $employee = null;
-        $registration = $fileRow['registration_number'];
-        if ($registration === null) {
-            $this->add($result, 'errors', 'No. Registrasi', 'No. Registrasi wajib diisi');
-        } elseif (($found = $byRegistration->get($registration)) === null) {
-            $this->add($result, 'errors', 'No. Registrasi', "No. Registrasi {$registration} tidak ditemukan");
+        $label = OvertimeLayout::keyLabel($category);
+        $employeeKey = $fileRow[$keyColumn] ?? null;
+        if ($employeeKey === null) {
+            $this->add($result, 'errors', $label, "{$label} wajib diisi");
+        } elseif (($found = $byKey->get($employeeKey)) === null) {
+            $this->add($result, 'errors', $label, "{$label} {$employeeKey} tidak ditemukan");
         } else {
             $result['employee_id'] = $found->id;
             $result['name'] = $found->name;
+            $result['registration_number'] = $found->registration_number;
+            $result['nik'] = $found->nik;
             $foundCategory = EmployeeCategory::of($found);
             if ($foundCategory === null) {
-                $this->add($result, 'errors', 'No. Registrasi', 'Bukan karyawan Casual, Daily Worker, atau Tetap & PKWT');
+                $this->add($result, 'errors', $label, 'Bukan karyawan Casual, Daily Worker, atau Tetap & PKWT');
             } elseif ($overtimeType === OvertimeType::DailyWorker && ! $foundCategory->allowsDw()) {
-                $this->add($result, 'errors', 'No. Registrasi', EmployeeCategory::DW_ONLY_CASUAL_MESSAGE);
+                $this->add($result, 'errors', $label, EmployeeCategory::DW_ONLY_CASUAL_MESSAGE);
             } elseif ($foundCategory !== $category) {
-                $this->add($result, 'errors', 'No. Registrasi', $foundCategory->wrongTabMessage());
+                $this->add($result, 'errors', $label, $foundCategory->wrongTabMessage());
             } elseif ($outsideSubUnit($found->id)) {
-                OutsideSubUnit::reject($result);
+                OutsideSubUnit::reject($result, $label);
             } elseif (! $employees->has($found->id)) {
-                $this->add($result, 'errors', 'No. Registrasi', 'Karyawan tidak aktif dalam periode '.$period->label());
+                $this->add($result, 'errors', $label, 'Karyawan tidak aktif dalam periode '.$period->label());
             } else {
                 $employee = $employees->get($found->id);
             }
@@ -195,7 +200,7 @@ class OvertimeImportChecker
             $this->add($result, 'errors', 'Tanggal', 'Karyawan tidak aktif pada tanggal ini');
         } elseif ($employee !== null && ! $employee->canAccessOn($date->toDateString())) {
             // Admin Sub Unit: pada tanggal ini karyawan bertugas di sub unit lain.
-            OutsideSubUnit::reject($result);
+            OutsideSubUnit::reject($result, $label);
         }
 
         $times = [];

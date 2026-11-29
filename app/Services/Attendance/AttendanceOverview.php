@@ -48,11 +48,16 @@ class AttendanceOverview
             ->groupBy('employee_id')
             ->pluck('total', 'employee_id');
 
-        return $employees->map(function (PeriodEmployee $item, string $id) use ($summary, $codedDates, $conflicts) {
+        // Tetap & PKWT tidak punya daftar hadir: jumlah kode, hari tanpa kode, dan konflik selalu 0.
+        $hasAttendanceList = $category->isDailyWage();
+
+        return $employees->map(function (PeriodEmployee $item, string $id) use ($summary, $codedDates, $conflicts, $hasAttendanceList) {
             $employeeSummary = $this->onlyAccessibleDates($summary[$id], $item, $codedDates[$id] ?? []);
-            $codes = $employeeSummary['codes'];
-            $blankDays = count(array_filter($item->activeDates(), fn (string $date) => $item->canAccessOn($date) && ! isset($codedDates[$id][$date])));
-            $conflictCount = (int) ($conflicts[$id] ?? 0);
+            $codes = $hasAttendanceList ? $employeeSummary['codes'] : array_map(fn () => 0, $employeeSummary['codes']);
+            $blankDays = $hasAttendanceList
+                ? count(array_filter($item->activeDates(), fn (string $date) => $item->canAccessOn($date) && ! isset($codedDates[$id][$date])))
+                : 0;
+            $conflictCount = $hasAttendanceList ? (int) ($conflicts[$id] ?? 0) : 0;
 
             $warnings = [];
             if ($item->capDays() !== null && $codes['K'] > $item->capDays()) {
@@ -88,7 +93,7 @@ class AttendanceOverview
         $codes = $this->codesByEmployee($period);
         [$from, $to] = OvertimeRules::weekBounds($period);
         $all = OvertimeEntry::query()
-            ->with(['employee:id,registration_number,name,employment_status', 'updater.subUnit'])
+            ->with(['employee:id,nik,registration_number,name,employment_status', 'updater.subUnit'])
             ->where('date', '>=', $from)
             ->where('date', '<', Carbon::parse($to)->addDay()->toDateString())
             ->get();
@@ -129,6 +134,7 @@ class AttendanceOverview
                     'employee' => [
                         'id' => $entry->employee->id,
                         'registration_number' => $entry->employee->registration_number,
+                        'nik' => $entry->employee->nik,
                         'name' => $entry->employee->name,
                         'employment_status' => $entry->employee->employment_status,
                     ],

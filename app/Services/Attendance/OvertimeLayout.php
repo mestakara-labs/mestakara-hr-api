@@ -3,6 +3,8 @@
 namespace App\Services\Attendance;
 
 use App\Enums\AttendanceImportType;
+use App\Enums\EmployeeCategory;
+use App\Models\Employee;
 
 /**
  * TATA LETAK template LEMBUR REGULER / LEMBUR DW — dipakai bersama oleh OvertimeTemplateWorkbook dan
@@ -20,6 +22,7 @@ use App\Enums\AttendanceImportType;
  *   (* terisi otomatis: VLOOKUP No. Registrasi ke sheet tersembunyi "Data Karyawan", atau rumus durasi)
  *
  * Hanya karyawan Casual & DW aktif yang PUNYA No. Registrasi yang bisa diisi (kunci pencocokan).
+ * Karyawan Tetap & PKWT: kolom B = NIK (kunci pencocokan NIK), lihat keyLabel() / keyOf().
  * Sheet tersembunyi "Daftar": B1 = periode file, B2 = jenis file.
  */
 class OvertimeLayout
@@ -77,6 +80,24 @@ class OvertimeLayout
     public static function sheetTitle(AttendanceImportType $type): string
     {
         return $type === AttendanceImportType::DailyWorkerOvertime ? 'Lembur DW' : 'Lembur Reguler';
+    }
+
+    /** Judul kolom kunci identitas (kolom B): "NIK" untuk Tetap & PKWT, selain itu "No. Registrasi". */
+    public static function keyLabel(EmployeeCategory $category): string
+    {
+        return self::usesNik($category) ? 'NIK' : 'No. Registrasi';
+    }
+
+    /** Nilai kunci identitas karyawan di kolom B (NIK untuk Tetap & PKWT, selain itu No. Registrasi). */
+    public static function keyOf(Employee $employee, EmployeeCategory $category): ?string
+    {
+        return self::usesNik($category) ? $employee->nik : $employee->registration_number;
+    }
+
+    /** Template Tetap & PKWT memakai NIK sebagai kunci identitas (karyawan Tetap & PKWT tidak punya No. Registrasi). */
+    public static function usesNik(EmployeeCategory $category): bool
+    {
+        return $category === EmployeeCategory::PermanentPkwt;
     }
 
     public static function letter(string $key): string

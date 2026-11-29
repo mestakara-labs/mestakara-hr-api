@@ -32,10 +32,10 @@ class OutsideSubUnit
         return fn (string $employeeId) => ! $insideIds->has($employeeId);
     }
 
-    /** Tandai baris hasil pemeriksaan sebagai baris karyawan yang tidak dikelola. */
-    public static function reject(array &$result): void
+    /** Tandai baris hasil pemeriksaan sebagai baris karyawan yang tidak dikelola ($column = label kolom kunci identitas). */
+    public static function reject(array &$result, string $column = 'No. Registrasi'): void
     {
-        $result['errors'][] = ['column' => 'No. Registrasi', 'message' => self::MESSAGE];
+        $result['errors'][] = ['column' => $column, 'message' => self::MESSAGE];
         $result['outside_sub_unit'] = true;
     }
 

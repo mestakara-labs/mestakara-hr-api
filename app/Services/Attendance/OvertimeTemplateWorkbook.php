@@ -29,7 +29,7 @@ use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
  *   - sudah terisi lembur jenis itu yang tersimpan, ditambah baris kosong BERUMUS untuk lembur baru
  *   - identitas (nama, jabatan, status, sub unit, kode afd, objek, kelompok upah, cost center & uraiannya)
  *     = VLOOKUP No. Registrasi (Tetap & PKWT: NIK) ke sheet tersembunyi "Data Karyawan"; Durasi = MOD(selesai − mulai; 1)
- *     (lembur lewat tengah malam terhitung benar). Catatan: baris kosong berumus ikut diurutkan, jadi saat
+ *     (lembur lewat tengah malam terhitung benar). Total Rupiah = rumus per baris (totalPayFormula()). Catatan: baris kosong berumus ikut diurutkan, jadi saat
  *     diurutkan A–Z baris kosong berada di atas (keputusan pengguna)
  *   - semua sel baris data TIDAK dikunci, termasuk kolom abu-abu berumus: boleh diedit (isiannya tidak dibaca saat
  *     unggah; identitas selalu diambil dari No. Registrasi). Excel menolak urut & hapus baris yang berisi sel terkunci
@@ -114,7 +114,9 @@ class OvertimeTemplateWorkbook
         $registration = OvertimeLayout::letter('registration_number');
         $start = OvertimeLayout::letter('start_time');
         $end = OvertimeLayout::letter('end_time');
-        $data = "'".OvertimeLayout::DATA_SHEET_TITLE."'!\$A:\$".Coordinate::stringFromColumnIndex(count($this->dataColumns($category)));
+        $dataColumnCount = count($this->dataColumns($category));
+        $settings = OvertimeSetting::current();
+        $data = "'".OvertimeLayout::DATA_SHEET_TITLE."'!\$A:\$".Coordinate::stringFromColumnIndex($dataColumnCount);
 
         for ($row = OvertimeLayout::FIRST_DATA_ROW; $row <= $lastRow; $row++) {
             $key = "{$registration}{$row}";
@@ -128,6 +130,7 @@ class OvertimeTemplateWorkbook
                 }
             }
             $this->setFormula($sheet, OvertimeLayout::letter('duration').$row, "=IF(OR({$start}{$row}=\"\",{$end}{$row}=\"\"),\"\",IFERROR(MOD({$end}{$row}-{$start}{$row},1),\"\"))");
+            $this->setFormula($sheet, OvertimeLayout::letter('total_pay').$row, $this->totalPayFormula($settings, $row, $data, $dataColumnCount));
 
             $entry = $entries->get($row - OvertimeLayout::FIRST_DATA_ROW);
             if ($entry === null) {
@@ -162,11 +165,12 @@ class OvertimeTemplateWorkbook
         foreach (['start_time', 'end_time', 'duration'] as $key) {
             $sheet->getStyle($range($key))->getNumberFormat()->setFormatCode('hh:mm');
         }
+        $sheet->getStyle($range('total_pay'))->getNumberFormat()->setFormatCode('#,##0');
         foreach (['no', 'afdeling_code', 'date', 'start_time', 'end_time', 'duration'] as $key) {
             $sheet->getStyle($range($key))->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
         foreach (OvertimeLayout::COLUMNS as $key => [, , , $lookup]) {
-            if ($lookup !== null || $key === 'duration') {
+            if ($lookup !== null || $key === 'duration' || $key === 'total_pay') {
                 $sheet->getStyle($range($key))->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::FORMULA_FILL);
             }
         }
@@ -185,7 +189,9 @@ class OvertimeTemplateWorkbook
     }
 
     /**
-     * Sheet tersembunyi "Data Karyawan": No. Registrasi (Tetap & PKWT: NIK) + identitas sesuai urutan VLOOKUP di OvertimeLayout::COLUMNS.
+     * Sheet tersembunyi "Data Karyawan": No. Registrasi (Tetap & PKWT: NIK) + identitas sesuai urutan VLOOKUP di OvertimeLayout::COLUMNS,
+     * lalu Tarif / Jam (round(Gaji Pokok ÷ pembagi upah sejam), sama dengan sheet Rekap). Tarif kosong bila skema upah
+     * belum diatur, atau untuk Tetap & PKWT (skema upahnya ditunda) → Total Rupiah kosong.
      *
      * @param  Collection<string, PeriodEmployee>  $employees
      */
@@ -197,6 +203,8 @@ class OvertimeTemplateWorkbook
             $sheet->setCellValue(Coordinate::stringFromColumnIndex($index + 1).'1', $title);
         }
 
+        $settings = OvertimeSetting::current();
+        $rateColumn = Coordinate::stringFromColumnIndex(count($this->dataColumns($category)));
         $row = 2;
         foreach ($employees as $item) {
             $employeeKey = OvertimeLayout::keyOf($item->employee, $category);
@@ -218,11 +226,14 @@ class OvertimeTemplateWorkbook
             foreach ($values as $index => $value) {
                 $sheet->setCellValueExplicit(Coordinate::stringFromColumnIndex($index + 1).$row, (string) $value, DataType::TYPE_STRING);
             }
+            if ($category->isDailyWage() && $item->scheme !== null && (float) $settings->hourly_divisor > 0) {
+                $sheet->setCellValue("{$rateColumn}{$row}", (int) round($item->scheme->base_salary / (float) $settings->hourly_divisor));
+            }
             $row++;
         }
     }
 
-    /** @return list<string> judul kolom sheet "Data Karyawan" (kolom 1 = No. Registrasi / NIK, lalu sesuai nomor VLOOKUP) */
+    /** @return list<string> judul kolom sheet "Data Karyawan" (kolom 1 = No. Registrasi / NIK, lalu sesuai nomor VLOOKUP, terakhir Tarif / Jam) */
     private function dataColumns(EmployeeCategory $category): array
     {
         $titles = [1 => OvertimeLayout::keyLabel($category)];
@@ -232,8 +243,35 @@ class OvertimeTemplateWorkbook
             }
         }
         ksort($titles);
+        $titles[] = OvertimeLayout::HOURLY_RATE_TITLE;
 
         return array_values($titles);
+    }
+
+    /**
+     * Rumus Total Rupiah satu baris. Aturan lembur dihitung per TANGGAL (sama dengan Rekap & Daftar Upah):
+     *
+     *   jam tanggal  = jumlah durasi semua baris karyawan itu pada tanggal itu
+     *   upah tanggal = round_to(tarif × (min(jam, 1) × pengali jam pertama + max(jam − 1, 0) × pengali berikutnya), pembulatan)
+     *   baris        = round(upah tanggal × menit baris ÷ menit tanggal)   (dibagi proporsional ke tiap baris)
+     *
+     * Kosong bila No. Registrasi / tanggal / durasi kosong, atau tarif tidak ada (skema belum diatur, Tetap & PKWT).
+     */
+    private function totalPayFormula(OvertimeSetting $settings, int $row, string $data, int $rateColumnIndex): string
+    {
+        $first = rtrim(rtrim(number_format((float) $settings->first_hour_multiplier, 4, '.', ''), '0'), '.');
+        $next = rtrim(rtrim(number_format((float) $settings->next_hour_multiplier, 4, '.', ''), '0'), '.');
+        $step = max((int) $settings->rounding, 1);
+        $key = OvertimeLayout::letter('registration_number');
+        $date = OvertimeLayout::letter('date');
+        $duration = OvertimeLayout::letter('duration');
+
+        $rate = "VLOOKUP({$key}{$row}&\"\",{$data},{$rateColumnIndex},FALSE)";
+        $dateMinutes = "ROUND(SUMIFS(\${$duration}:\${$duration},\${$key}:\${$key},{$key}{$row},\${$date}:\${$date},{$date}{$row})*1440,0)";
+        $hours = "({$dateMinutes}/60)";
+        $datePay = "ROUND({$rate}*(MIN({$hours},1)*{$first}+MAX({$hours}-1,0)*{$next})/{$step},0)*{$step}";
+
+        return "=IF(OR({$key}{$row}=\"\",{$date}{$row}=\"\",{$duration}{$row}=\"\",IFERROR({$rate},0)=0),\"\",IFERROR(ROUND({$datePay}*ROUND({$duration}{$row}*1440,0)/{$dateMinutes},0),\"\"))";
     }
 
     private function writeListSheet(Spreadsheet $spreadsheet, AttendancePeriod $period, AttendanceImportType $type): void
@@ -263,6 +301,8 @@ class OvertimeTemplateWorkbook
             '3. Tanggal format DD/MM/YYYY dalam periode. Jam format HH:MM (17:00 atau 17.00). Jam selesai lebih kecil dari jam mulai = lewat tengah malam.',
             '4. Uraian Pekerjaan wajib diisi.',
             '5. Gunakan baris abu-abu (baris 4) untuk filter & urut.',
+            '   Total Rupiah (kolom paling kanan) terisi otomatis: upah lembur per tanggal dibagi ke tiap baris sesuai durasinya;',
+            '   kosong bila skema upah belum diatur'.(OvertimeLayout::usesNik($category) ? ' (skema upah Tetap & PKWT belum tersedia).' : '.'),
             '6. Mengunggah ulang MENGGANTIKAN seluruh lembur jenis ini hasil unggahan sebelumnya pada periode ini.',
             '   Lembur dari aplikasi mobile & input manual tidak ditimpa; baris yang jamnya bertabrakan dengannya SALAH dan menolak seluruh unggahan.',
             '7. Unggah daftar hadir lebih dulu. Lembur pada tanggal berkode I, S, M, atau C = salah; tanggal berkode L atau kosong = peringatan.',

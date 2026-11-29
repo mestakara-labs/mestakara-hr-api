@@ -136,6 +136,10 @@ class EmployeeCategoryImportTest extends TestCase
         $this->assertEqualsCanonicalizing(['0012345', '0098765'], [$data->getCell('A2')->getValue(), $data->getCell('A3')->getValue()]);
         $this->assertNull($data->getCell('A4')->getValue());   // karyawan tanpa NIK tidak ada
         $this->assertSame('NIK', $recap->getCell('B4')->getValue());
+        // Skema upah Tetap & PKWT ditunda: tarif kosong, jadi Total Rupiah kosong.
+        $this->assertSame('Total Rupiah*', $sheet->getCell('Q2')->getValue());
+        $this->assertNull($data->getCell('K2')->getValue());
+        $this->assertSame('', $sheet->getCell('Q5')->getCalculatedValue());
         $this->assertStringContainsString('Isi NIK', $file->getSheetByName('Petunjuk')->getCell('A4')->getValue());
 
         // Template Casual tetap memakai No. Registrasi.

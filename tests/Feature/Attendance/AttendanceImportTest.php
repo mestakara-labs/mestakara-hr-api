@@ -19,6 +19,7 @@ use App\Models\PositionAssignment;
 use App\Models\User;
 use App\Services\Attendance\AttendanceListLayout;
 use App\Services\Attendance\AttendanceListTemplateWorkbook;
+use App\Services\Attendance\DwPay;
 use App\Services\Attendance\OvertimeLayout;
 use App\Services\Employee\EmployeeExportWorkbook;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -191,8 +192,8 @@ class AttendanceImportTest extends TestCase
         // Kolom identitas sama dengan template daftar hadir (terisi otomatis), lalu kolom lembur.
         $this->assertSame(
             ['No', 'No. Registrasi', 'Nama*', 'Jabatan*', 'Status*', 'Sub Unit*', 'Kode Afd*', 'Objek Penempatan*', 'Kelompok Upah*',
-                'Cost Center*', 'Uraian Cost Center*', 'Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi*', 'Uraian Pekerjaan'],
-            array_map(fn (string $column) => $sheet->getCell("{$column}2")->getValue(), range('A', 'P')),
+                'Cost Center*', 'Uraian Cost Center*', 'Tanggal', 'Jam Mulai', 'Jam Selesai', 'Durasi*', 'Uraian Pekerjaan', 'Total Rupiah*'],
+            array_map(fn (string $column) => $sheet->getCell("{$column}2")->getValue(), range('A', 'Q')),
         );
 
         // Baris 4 = baris filter; data mulai baris 5; dibekukan sampai Jabatan.
@@ -201,7 +202,7 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(['No', 'No. Registrasi', 'Nama', 'Durasi'], [
             $sheet->getCell('A4')->getValue(), $sheet->getCell('B4')->getValue(), $sheet->getCell('C4')->getValue(), $sheet->getCell('O4')->getValue(),
         ]);
-        $this->assertSame('A4:P205', $sheet->getAutoFilter()->getRange());
+        $this->assertSame('A4:Q205', $sheet->getAutoFilter()->getRange());
         // Boleh sisip, sembunyikan, & hapus baris; semua sel baris data (termasuk kolom abu-abu & di luar tabel)
         // tidak dikunci, karena Excel menolak urut & hapus baris yang berisi sel terkunci.
         $this->assertFalse($sheet->getProtection()->getInsertRows());
@@ -214,8 +215,8 @@ class AttendanceImportTest extends TestCase
         $this->assertSame('7761', $sheet->getCell('B5')->getValue());
         $this->assertSame('03/10/2026', $sheet->getCell('L5')->getFormattedValue());
         $this->assertSame('17:00', $sheet->getCell('M5')->getFormattedValue());
-        $this->assertStringContainsString("VLOOKUP(B5&\"\",'Data Karyawan'!\$A:\$J,2,FALSE)", $sheet->getCell('C5')->getValue());
-        $this->assertStringContainsString("VLOOKUP(B5&\"\",'Data Karyawan'!\$A:\$J,10,FALSE)", $sheet->getCell('K5')->getValue());
+        $this->assertStringContainsString("VLOOKUP(B5&\"\",'Data Karyawan'!\$A:\$K,2,FALSE)", $sheet->getCell('C5')->getValue());
+        $this->assertStringContainsString("VLOOKUP(B5&\"\",'Data Karyawan'!\$A:\$K,10,FALSE)", $sheet->getCell('K5')->getValue());
         $this->assertStringContainsString('MOD(N5-M5,1)', $sheet->getCell('O5')->getValue());
         // Baris kosong cadangan tetap berumus, jadi identitas terisi otomatis begitu No. Registrasi diketik.
         $this->assertNull($sheet->getCell('B205')->getValue());
@@ -224,6 +225,38 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(['7761', '7530'], [$data->getCell('A2')->getValue(), $data->getCell('A3')->getValue()]);
         $this->assertNull($data->getCell('A4')->getValue());   // karyawan tanpa No. Registrasi tidak ada
         $this->assertSame(DataValidation::TYPE_DATE, $sheet->getDataValidationCollection()['L5:L205']->getType());
+    }
+
+    public function test_overtime_template_total_pay_per_row_splits_date_pay_by_duration(): void
+    {
+        $scheme = EmployeeWageScheme::create(['employee_id' => $this->ani->id, 'wage_type' => 'Harian', 'base_salary' => 2_375_000, 'effective_date' => '2026-01-01']);
+        $this->storeOvertime($this->ani, '2026-10-05', '17:00', '18:00');
+        $this->storeOvertime($this->ani, '2026-10-05', '19:00', '21:00');
+        $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:30');
+        $this->storeOvertime($this->budi, '2026-10-05', '17:00', '19:00');   // belum punya skema upah
+
+        $file = $this->template('lembur_reguler');
+        $sheet = $file->getSheet(0);
+        $data = $file->getSheetByName('Data Karyawan');
+        $pay = DwPay::make();
+
+        // Tarif / Jam di kolom terakhir sheet "Data Karyawan" (sama dengan Rekap); Budi tanpa skema = kosong.
+        $this->assertSame('Tarif / Jam', $data->getCell('K1')->getValue());
+        $this->assertSame($pay->hourlyRate($scheme), $data->getCell('K2')->getValue());
+        $this->assertNull($data->getCell('K3')->getValue());
+
+        // Urutan baris: 05/10 Ani 17–18, Ani 19–21, Budi 17–19; 06/10 Ani 17–19.30.
+        // Upah 05/10 Ani dihitung dari 3 jam, lalu dibagi 1 : 2 ke kedua barisnya.
+        $datePay = $pay->payForMinutes($scheme, 180);
+        $this->assertEquals(round($datePay * 60 / 180), $sheet->getCell('Q5')->getCalculatedValue());
+        $this->assertEquals(round($datePay * 120 / 180), $sheet->getCell('Q6')->getCalculatedValue());
+        $this->assertSame('', $sheet->getCell('Q7')->getCalculatedValue());
+        $this->assertEquals($pay->payForMinutes($scheme, 150), $sheet->getCell('Q8')->getCalculatedValue());
+        $this->assertSame('', $sheet->getCell('Q9')->getCalculatedValue());   // baris kosong cadangan
+        $this->assertSame('#,##0', $sheet->getStyle('Q5')->getNumberFormat()->getFormatCode());
+
+        // Kolom Total Rupiah tidak dibaca saat unggah: template diunggah apa adanya tetap benar.
+        $this->preview($file, 'lembur_reguler')->assertOk()->assertJsonPath('data.summary.invalid', 0);
     }
 
     // -------------------------------------------------------------------------

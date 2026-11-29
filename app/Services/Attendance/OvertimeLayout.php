@@ -17,9 +17,12 @@ use App\Models\Employee;
  *
  *   A No | B No. Registrasi | C Nama* | D Jabatan* | E Status* | F Sub Unit* | G Kode Afd* | H Objek Penempatan* |
  *   I Kelompok Upah* | J Cost Center* | K Uraian Cost Center* | L Tanggal | M Jam Mulai | N Jam Selesai |
- *   O Durasi* | P Uraian Pekerjaan
+ *   O Durasi* | P Uraian Pekerjaan | Q Total Rupiah*
  *
- *   (* terisi otomatis: VLOOKUP No. Registrasi ke sheet tersembunyi "Data Karyawan", atau rumus durasi)
+ *   (* terisi otomatis: VLOOKUP No. Registrasi ke sheet tersembunyi "Data Karyawan", atau rumus durasi / rupiah)
+ *
+ * Total Rupiah sengaja di kolom PALING KANAN supaya file template lama (tanpa kolom ini) tetap terbaca benar.
+ * Tidak dibaca saat unggah.
  *
  * Hanya karyawan Casual & DW aktif yang PUNYA No. Registrasi yang bisa diisi (kunci pencocokan).
  * Karyawan Tetap & PKWT: kolom B = NIK (kunci pencocokan NIK), lihat keyLabel() / keyOf().
@@ -74,7 +77,11 @@ class OvertimeLayout
         'end_time' => ['N', 'Jam Selesai', 10, null],
         'duration' => ['O', 'Durasi*', 9, null],
         'description' => ['P', 'Uraian Pekerjaan', 45, null],
+        'total_pay' => ['Q', 'Total Rupiah*', 15, null],
     ];
+
+    /** Judul kolom tarif per jam di sheet "Data Karyawan" (kolom sesudah identitas VLOOKUP), dasar Total Rupiah. */
+    public const HOURLY_RATE_TITLE = 'Tarif / Jam';
 
     /** Nama sheet data per jenis lembur. */
     public static function sheetTitle(AttendanceImportType $type): string

@@ -84,7 +84,7 @@ class AttendanceOverview
     public function overtimeList(AttendancePeriod $period, OvertimeType $type, EmployeeCategory $category): array
     {
         $employees = $this->attendanceEmployees->forPeriod($period, $category);
-        $status = $category->employmentStatus()->value;
+        $statuses = $category->employmentStatusValues();
         $codes = $this->codesByEmployee($period);
         [$from, $to] = OvertimeRules::weekBounds($period);
         $all = OvertimeEntry::query()
@@ -102,7 +102,7 @@ class AttendanceOverview
 
         return $all
             ->filter(fn (OvertimeEntry $entry) => $entry->overtime_type === $type && $period->contains($entry->date)
-                && $entry->employee->employment_status === $status
+                && in_array($entry->employee->employment_status, $statuses, true)
                 // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
                 && (! $this->access->isLimited() || ($employees->get($entry->employee_id)?->canAccessOn($entry->date->toDateString()) ?? false)))
             ->sortBy(fn (OvertimeEntry $entry) => [$entry->date->toDateString(), $entry->employee->name, $entry->start_time])

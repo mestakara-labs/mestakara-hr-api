@@ -43,7 +43,7 @@ class PayrollExportRequest extends PayrollRequest
         return [
             ...parent::rules(),
             /** Kategori karyawan: casual atau daily_worker. */
-            'employee_category' => ['required', Rule::enum(EmployeeCategory::class)],
+            'employee_category' => ['required', Rule::in(EmployeeCategory::dailyWageValues())],
             /** Dokumen: daftar_upah, payroll, spkl_all, spkl_reguler, spkl_dw. */
             'document' => ['required', Rule::enum(PayrollDocument::class)],
             /** Kunci kelompok dari GET /payroll (groups[].key), dipisah koma. Kosong = semua kelompok. */
@@ -69,8 +69,8 @@ class PayrollExportRequest extends PayrollRequest
     {
         return [
             ...parent::messages(),
-            'employee_category.required' => EmployeeCategory::INVALID_MESSAGE,
-            'employee_category.enum' => EmployeeCategory::INVALID_MESSAGE,
+            'employee_category.required' => EmployeeCategory::DAILY_WAGE_INVALID_MESSAGE,
+            'employee_category.in' => EmployeeCategory::DAILY_WAGE_INVALID_MESSAGE,
             'document.required' => 'Dokumen wajib dipilih',
             'document.enum' => 'Dokumen harus salah satu dari: '.implode(', ', PayrollDocument::values()),
             'format.in' => 'Format harus xlsx atau pdf',

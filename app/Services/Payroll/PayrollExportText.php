@@ -141,10 +141,10 @@ class PayrollExportText
 
         $ids = array_merge(...array_map(fn (array $group) => array_column($group['rows'], 'employee_id'), $groups ?: [['rows' => []]]));
         $statuses = Employee::query()->whereKey($ids)->pluck('employment_status', 'id');
-        $status = $category->employmentStatus()->value;
+        $categoryStatuses = $category->employmentStatusValues();
         $selected = [];
         foreach ($groups as $group) {
-            $group['rows'] = array_values(array_filter($group['rows'], fn (array $row) => ($statuses[$row['employee_id']] ?? null) === $status));
+            $group['rows'] = array_values(array_filter($group['rows'], fn (array $row) => in_array($statuses[$row['employee_id']] ?? null, $categoryStatuses, true)));
             if ($group['rows'] !== []) {
                 $group['employee_count'] = count($group['rows']);
                 $selected[] = $group;

@@ -103,7 +103,7 @@ class AttendanceImportService
         $ofCategory = fn ($query) => $query->whereIn('employee_id', $this->access
             ->scopeEmployeesBetween(Employee::query(), $period->start(), $period->end())
             ->select('id')
-            ->where('employment_status', $category->employmentStatus()));
+            ->whereIn('employment_status', $category->employmentStatusValues()));
         $overtime = OvertimeEntry::query()
             ->where('date', '>=', $from)
             ->where('date', '<', $to)
@@ -293,7 +293,7 @@ class AttendanceImportService
         // Lembur jenis ini dari Excel sebelumnya (dan untuk Lembur DW: juga rekomendasi sistem) diganti seluruhnya untuk
         // SEMUA karyawan KATEGORI ITU, termasuk yang tidak ada di file. Manual / mobile & kategori lain tidak disentuh.
         $replacedSources = OvertimeImportChecker::replacedSources($overtimeType);
-        $categoryIds = Employee::query()->where('employment_status', $category->employmentStatus())->pluck('id')->flip();
+        $categoryIds = Employee::query()->whereIn('employment_status', $category->employmentStatusValues())->pluck('id')->flip();
         // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
         $canAccess = $this->attendanceEmployees->accessChecker($period);
         $deleted = $this->overtimeOf($period, $overtimeType)

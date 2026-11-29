@@ -3,6 +3,7 @@
 namespace App\Services\SelfService;
 
 use App\Enums\EmployeeActiveStatus;
+use App\Enums\EmployeeCategory;
 use App\Enums\OvertimeType;
 use App\Enums\PayrollPeriodStatus;
 use App\Enums\SelfServiceStatus;
@@ -84,7 +85,7 @@ class OvertimeRecap
                 'approved_minutes' => $rows->sum('approved_minutes'),
                 'difference_minutes' => $rows->sum('approved_minutes') - $rows->sum('requested_minutes'),
                 'hourly_rate' => $latest['hourly_rate'],
-                'total_cost' => $rows->sum(fn (array $row) => (int) $row['cost']),
+                'total_cost' => $rows->contains(fn (array $row) => $row['cost'] !== null) ? $rows->sum(fn (array $row) => (int) $row['cost']) : null,
                 'payroll_period' => substr((string) $rows->max('date'), 0, 7),
                 'payroll_status' => match (true) {
                     $periods->every(fn (string $period) => isset($lockedPeriods[$period])) => 'locked',
@@ -300,7 +301,8 @@ class OvertimeRecap
                 'requested_minutes' => $requested['duration_minutes'],
                 'approved_minutes' => $entry->duration_minutes,
                 'hourly_rate' => $cost->hourlyRate($cost->baseSalary($entry->employee, $date)),
-                'cost' => $costs[$entry->id] ?? 0,
+                // Karyawan Tetap & PKWT: null sampai skema upahnya ada.
+                'cost' => self::hasCost($entry->employee) ? ($costs[$entry->id] ?? 0) : null,
                 'overtime_entry_id' => $entry->id,
                 'request_id' => $request?->id,
                 'approved_by' => $request?->hrDecider === null ? null : ['name' => $request->hrDecider->name],
@@ -426,6 +428,9 @@ class OvertimeRecap
             $first = $group->first();
             $month = $first->date->format('Y-m');
             $employee = $employees->get($first->employee_id);
+            if (! self::hasCost($employee)) {
+                continue;
+            }
             $minutesPerDate = $group->groupBy(fn (OvertimeEntry $entry) => $entry->date->toDateString())
                 ->map(fn (Collection $sameDate) => (int) $sameDate->sum('duration_minutes'));
 
@@ -445,6 +450,12 @@ class OvertimeRecap
         }
 
         return $costs;
+    }
+
+    /** Biaya lembur hanya untuk karyawan berupah harian (Casual & Daily Worker); Tetap & PKWT ditunda (null). */
+    private static function hasCost(Employee $employee): bool
+    {
+        return EmployeeCategory::of($employee)?->isDailyWage() ?? false;
     }
 
     /**

@@ -67,7 +67,7 @@ class AttendanceListImportChecker
                 $result['name'] = $employee->name;
 
                 $employeeCategory = EmployeeCategory::of($employee);
-                if ($employeeCategory === null) {
+                if ($employeeCategory === null || ! $employeeCategory->isDailyWage()) {
                     $this->error($result, 'No. Registrasi', 'Bukan karyawan Casual / Daily Worker');
                 } elseif ($employeeCategory !== $category) {
                     $this->error($result, 'No. Registrasi', $employeeCategory->wrongTabMessage());

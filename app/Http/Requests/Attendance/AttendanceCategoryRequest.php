@@ -3,8 +3,8 @@
 namespace App\Http\Requests\Attendance;
 
 /**
- * Periode + kategori karyawan: ?period=YYYY-MM&employee_category=casual|daily_worker
- * (riwayat unggahan & ringkasan daftar hadir).
+ * Periode + kategori karyawan: ?period=YYYY-MM&employee_category=casual|daily_worker|permanent_pkwt
+ * (status & riwayat unggahan).
  */
 class AttendanceCategoryRequest extends AttendancePeriodRequest
 {

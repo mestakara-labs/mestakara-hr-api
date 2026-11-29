@@ -48,14 +48,14 @@ class AttendanceEmployees
     }
 
     /**
-     * Semua karyawan yang dihitung, urut nama, dikunci dengan id karyawan. $category = hanya Casual / hanya Daily
-     * Worker (status karyawan saat ini); null = keduanya.
+     * Semua karyawan yang dihitung, urut nama, dikunci dengan id karyawan. $category = hanya karyawan kategori itu
+     * (status karyawan saat ini, mis. Tetap & PKWT untuk Lembur Reguler); null = Casual & Daily Worker.
      *
      * @return Collection<string, PeriodEmployee>
      */
     public function forPeriod(AttendancePeriod $period, ?EmployeeCategory $category = null): Collection
     {
-        $statuses = $category === null ? EmploymentStatus::dailyWageValues() : [$category->employmentStatus()->value];
+        $statuses = $category === null ? EmploymentStatus::dailyWageValues() : $category->employmentStatusValues();
         $employees = $this->loadedEmployees?->filter(fn (Employee $employee) => in_array($employee->employment_status, $statuses, true))
             ?? Employee::query()
                 ->with(self::RELATIONS)

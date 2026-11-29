@@ -19,6 +19,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  * Unggah Absensi per KATEGORI KARYAWAN (employee_category wajib di semua endpoint):
  *   Casual        3 tab: Daftar Hadir, Lembur Reguler, Lembur DW
  *   Daily Worker  2 tab: Daftar Hadir, Lembur Reguler (Lembur DW hanya untuk Casual -> 422)
+ *   Tetap & PKWT  1 tab: Lembur Reguler (permanent_pkwt; jenis lain -> 422)
  *
  *   GET  /attendance-imports?period=&employee_category=                status periode + riwayat unggahan per jenis
  *   GET  /attendance-imports/template?period=&type=&employee_category=  file .xlsx (bukan JSON)

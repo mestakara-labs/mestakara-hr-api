@@ -170,7 +170,7 @@ class OvertimeImportChecker
             $result['name'] = $found->name;
             $foundCategory = EmployeeCategory::of($found);
             if ($foundCategory === null) {
-                $this->add($result, 'errors', 'No. Registrasi', 'Bukan karyawan Casual / Daily Worker');
+                $this->add($result, 'errors', 'No. Registrasi', 'Bukan karyawan Casual, Daily Worker, atau Tetap & PKWT');
             } elseif ($overtimeType === OvertimeType::DailyWorker && ! $foundCategory->allowsDw()) {
                 $this->add($result, 'errors', 'No. Registrasi', EmployeeCategory::DW_ONLY_CASUAL_MESSAGE);
             } elseif ($foundCategory !== $category) {
@@ -258,7 +258,7 @@ class OvertimeImportChecker
     {
         [$from, $to] = OvertimeRules::weekBounds($period);
         $replacedSources = self::replacedSources($type);
-        $categoryIds = Employee::query()->where('employment_status', $category->employmentStatus())->pluck('id')->flip();
+        $categoryIds = Employee::query()->whereIn('employment_status', $category->employmentStatusValues())->pluck('id')->flip();
         $kept = [];
         $replaced = 0;
 

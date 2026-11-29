@@ -12,9 +12,10 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Pengujian pemisahan Unggah Absensi & lembur per KATEGORI KARYAWAN (employee_category=casual|daily_worker):
+ * Pengujian pemisahan Unggah Absensi & lembur per KATEGORI KARYAWAN (employee_category=casual|daily_worker|permanent_pkwt):
  * parameter wajib, tab per kategori, template & unggah ulang hanya kategori itu, karyawan kategori lain di file = salah,
- * Lembur DW & kode DW hanya untuk Casual. Hari ini 20 Oktober 2026; periode Oktober 2026.
+ * Lembur DW & kode DW hanya untuk Casual, Tetap & PKWT hanya Lembur Reguler (biaya null).
+ * Hari ini 20 Oktober 2026; periode Oktober 2026.
  */
 class EmployeeCategoryImportTest extends TestCase
 {
@@ -35,16 +36,20 @@ class EmployeeCategoryImportTest extends TestCase
 
     public function test_category_is_required_and_must_be_valid(): void
     {
-        $message = 'Kategori karyawan harus Casual atau Daily Worker';
+        $message = 'Kategori karyawan harus Casual, Daily Worker, atau Tetap & PKWT';
         $urls = [
             '/api/v1/attendance-imports?period=2026-10',
             '/api/v1/attendance-imports/template?period=2026-10&type=daftar_hadir',
-            '/api/v1/attendance-summaries?period=2026-10',
             '/api/v1/overtime-entries?period=2026-10&type=lembur_reguler',
         ];
         foreach ($urls as $url) {
             $this->getJson($url)->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
             $this->getJson("{$url}&employee_category=pkwt")->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
+        }
+        // Ringkasan daftar hadir hanya untuk karyawan berupah harian.
+        foreach (['', '&employee_category=pkwt', '&employee_category=permanent_pkwt'] as $query) {
+            $this->getJson("/api/v1/attendance-summaries?period=2026-10{$query}")
+                ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
         }
         $this->postJson('/api/v1/attendance-imports/preview', ['file' => $this->upload($this->template('daftar_hadir')), 'period' => '2026-10', 'type' => 'daftar_hadir'])
             ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
@@ -59,6 +64,51 @@ class EmployeeCategoryImportTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
         $this->postJson('/api/v1/attendance-imports', ['file' => $this->upload($this->template('lembur_dw')), 'period' => '2026-10', 'type' => 'lembur_dw', 'employee_category' => 'daily_worker'])
             ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', $message);
+    }
+
+    public function test_permanent_pkwt_only_has_regular_overtime_with_null_cost(): void
+    {
+        $tetap = $this->casual('Tono', '9001', 'Karyawan Tetap');
+        $pkwt = $this->casual('Putri', '9002', 'Karyawan PKWT');
+
+        // Hanya tab Lembur Reguler; jenis lain = 422.
+        $index = $this->getJson('/api/v1/attendance-imports?period=2026-10&employee_category=permanent_pkwt')->assertOk()->json('data');
+        $this->assertSame(['lembur_reguler'], array_column($index['sections'], 'import_type'));
+        $this->getJson('/api/v1/attendance-imports/template?period=2026-10&type=daftar_hadir&employee_category=permanent_pkwt')
+            ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', 'Karyawan Tetap & PKWT hanya untuk Lembur Reguler');
+        $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_dw&employee_category=permanent_pkwt')
+            ->assertUnprocessable()->assertJsonPath('errors.employee_category.0', 'Lembur DW hanya untuk karyawan Casual');
+
+        // Template terpisah.
+        $response = $this->get('/api/v1/attendance-imports/template?period=2026-10&type=lembur_reguler&employee_category=permanent_pkwt')->assertOk();
+        $this->assertStringContainsString(rawurlencode('Template Lembur Reguler Karyawan Tetap & PKWT - Oktober 2026.xlsx'), $response->headers->get('Content-Disposition'));
+        $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
+        $this->assertSame('LEMBUR REGULER KARYAWAN TETAP & PKWT — UNIT AGROWISATA — Periode: Oktober 2026', $file->getSheet(0)->getCell('A1')->getValue());
+
+        // Karyawan Casual di file Tetap & PKWT = salah; Tetap & PKWT tersimpan.
+        $this->setOvertimeRows($file, 'lembur_reguler', [
+            ['9001', '05/10/2026', '17:00', '19:00', 'Acara'],
+            ['9002', '06/10/2026', '17:00', '18:00', 'Acara'],
+            ['7761', '07/10/2026', '17:00', '18:00', 'Acara'],
+        ]);
+        $rows = $this->preview($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertOk()->json('data.rows');
+        $this->assertSame(['No. Registrasi' => 'Karyawan Casual — unggah di tab Karyawan Casual'], $this->messages($rows[2]));
+        $file = $this->template('lembur_reguler', '2026-10', 'permanent_pkwt');
+        $this->setOvertimeRows($file, 'lembur_reguler', [
+            ['9001', '05/10/2026', '17:00', '19:00', 'Acara'],
+            ['9002', '06/10/2026', '17:00', '18:00', 'Acara'],
+        ]);
+        $this->import($file, 'lembur_reguler', '2026-10', 'permanent_pkwt')->assertCreated()->assertJsonPath('data.batch.employee_category', 'permanent_pkwt');
+
+        $list = $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=permanent_pkwt')->assertOk()->json('data');
+        $this->assertSame([['Tono', 'Karyawan Tetap'], ['Putri', 'Karyawan PKWT']], array_map(fn (array $row) => [$row['employee']['name'], $row['employee']['employment_status']], $list));
+        $this->assertSame([], $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=casual')->json('data'));
+
+        // Biaya lembur Tetap & PKWT = null (skema upahnya ditunda).
+        $recap = collect($this->getJson('/api/v1/overtime-recap?date_from=2026-10-01&date_to=2026-10-31')->assertOk()->json('data.items'))->keyBy('employee.id');
+        $this->assertNull($recap[$tetap->id]['total_cost']);
+        $this->assertNull($recap[$pkwt->id]['total_cost']);
+        $this->assertNull($this->getJson("/api/v1/overtime-recap/{$tetap->id}?date_from=2026-10-01&date_to=2026-10-31")->assertOk()->json('data.items.0.cost'));
     }
 
     public function test_index_has_sections_entry_counts_and_batches_per_category(): void

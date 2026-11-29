@@ -17,7 +17,7 @@ use Illuminate\Http\JsonResponse;
 /**
  * Lembur Reguler / Lembur DW per baris.
  *
- *   GET    /overtime-entries?period=YYYY-MM&type=lembur_reguler|lembur_dw&employee_category=casual|daily_worker
+ *   GET    /overtime-entries?period=YYYY-MM&type=lembur_reguler|lembur_dw&employee_category=casual|daily_worker|permanent_pkwt
  *                                     daftar lembur karyawan kategori itu, urut tanggal lalu nama
  *   POST   /overtime-entries          tambah satu baris (sumber manual)
  *   PUT    /overtime-entries/{id}     ubah (baris Excel / rekomendasi yang diubah menjadi manual)

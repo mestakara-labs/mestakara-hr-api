@@ -3,7 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Attendance;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Attendance\AttendanceCategoryRequest;
+use App\Http\Requests\Attendance\AttendanceSummaryRequest;
 use App\Services\Attendance\AttendanceOverview;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +21,7 @@ class AttendanceSummaryController extends Controller
      *
      * Per karyawan: jumlah kode, hari aktif tanpa kode, total lembur reguler & DW, jumlah konflik, peringatan.
      */
-    public function __invoke(AttendanceCategoryRequest $request, AttendanceOverview $overview): JsonResponse
+    public function __invoke(AttendanceSummaryRequest $request, AttendanceOverview $overview): JsonResponse
     {
         return ApiResponse::success($overview->summaries($request->period(), $request->employeeCategory()), 'Ringkasan daftar hadir.');
     }

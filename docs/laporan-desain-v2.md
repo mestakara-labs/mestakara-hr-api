@@ -310,6 +310,80 @@ pengaju, lalu Superadmin. Perubahan yang terlihat di web:
 - Absen manual dari panel admin aplikasi memakai `mode` = `mobile_admin` dan menyimpan `latitude`, `longitude`,
   `accuracy_m`.
 
+### Bagian P: karyawan dikelola, akun role, Tetap & PKWT, jenis upah Bulanan (29 Nov)
+
+Sumber: `web/docs/prompt-backend-role-dikelola.md`. Keputusan pemilik di luar draf:
+
+- Akun web dan akun mobile adalah baris `users` yang sama. `DELETE /admin-accounts/{id}` = **cabut peran**: peran, sub unit,
+  dan daftar karyawan dikelola dikosongkan, token web dicabut, akun mobile tetap jalan. Akun tanpa karyawan (akun awal
+  seeder) tetap dihapus barisnya. Pesan: "Peran akun berhasil dicabut.".
+- Aktifkan / nonaktifkan akun role tetap memengaruhi web DAN mobile.
+- Akun Admin Sub Unit lama TIDAK diisi otomatis; `managed_employees.total` = 0 sampai Superadmin menyimpan daftar.
+- Admin Sub Unit melihat data karyawan dikelola di SEMUA tanggal (tanpa cek penugasan per tanggal).
+- Ditunda: skema upah Tetap & PKWT dan Tetap & PKWT di Daftar Upah.
+
+**A. Karyawan dikelola** (semua `akun.kelola`)
+
+- `GET /admin-accounts/employee-options` → `{ items: [{ employee, email, brm_level, has_mobile_account, admin_account_id }] }`.
+  Hanya karyawan "Aktif", urut nama, tanpa halaman. `employee` = EmployeeIdentity hari ini; `email` = email akun mobile,
+  atau email karyawan bila belum punya akun; `brm_level` = "BRM 3" | null; `has_mobile_account` = punya akun & aktif;
+  `admin_account_id` = id akun bila sudah berperan.
+- `GET /admin-accounts/{id}/managed-employees` → `{ employee_ids }`.
+- `PUT /admin-accounts/{id}/managed-employees { employee_ids }` mengganti seluruh daftar → UserAccountResource. 422
+  `errors.employee_ids`: "Pilih minimal satu karyawan yang dikelola." / "Hanya karyawan aktif yang bisa dikelola." /
+  "Superadmin mengelola semua karyawan." (juga untuk GET). Perubahan dicatat di log audit (entitas `user`).
+- UserAccountResource + `managed_employees { total, in_sub_unit, other_sub_units }` | null (Superadmin). `in_sub_unit` =
+  sub unit jabatan utama hari ini sama dengan sub unit akun.
+- Karyawan yang menjadi Nonaktif keluar dari semua daftar (tidak kembali saat aktif lagi). Mutasi tidak mengubah daftar.
+
+**B. Akun role**
+
+- `POST /admin-accounts { employee_id, role, sub_unit_id, managed_employee_ids }` → 201, `data.id` = id akun mobile yang
+  diberi peran. `name`, `email`, `password` diabaikan. 422 `errors.employee_id`: "Karyawan belum punya akun mobile. Buat
+  dulu di menu Akun & Perangkat." / "Karyawan ini sudah punya akun role" / "Akun mobile karyawan ini nonaktif. Aktifkan
+  dulu di menu Akun & Perangkat." / "Karyawan sudah nonaktif". Admin Sub Unit: `errors.sub_unit_id` "Sub unit wajib dipilih
+  untuk Admin Sub Unit", `errors.managed_employee_ids` (pesan sama dengan A). Superadmin: `sub_unit_id` dan
+  `managed_employee_ids` diabaikan (tidak lagi 422).
+- `PUT /admin-accounts/{id} { role, sub_unit_id }`. Ganti sub unit = daftar tetap. Admin Sub Unit → Superadmin = daftar
+  dihapus. Superadmin → Admin Sub Unit = daftar diisi semua karyawan aktif yang punya jabatan berjalan di sub unit baru.
+- `POST /login { login, password }` tidak berubah: `login` = email, NIK, No. Registrasi, atau username (tidak peka huruf
+  besar/kecil), kata sandi = kata sandi akun mobile. Akun nonaktif = 403.
+
+**C. Cakupan Admin Sub Unit = karyawan dikelola** (web dan `/mobile/admin/*`)
+
+- Berlaku untuk semua data per karyawan: karyawan & penugasan, riwayat absensi/upah, daftar hadir & ringkasan, absen
+  bertanda, absen manual, unggah absensi/lembur, data lembur, rekap lembur, dashboard & analitik, akun mobile, panel admin
+  aplikasi (daftar & absenkan). Karyawan di luar daftar = 403 "Anda tidak memiliki akses ke data ini.".
+- Tetap per sub unit akun: regu, jadwal, lokasi absen, dan riwayat batch unggahan.
+- Filter sub unit (`sub_unit_id`, `sub_unit_ids[]`, `filters[sub_unit][]`) pada data karyawan TIDAK lagi 403; hanya
+  menyaring di dalam karyawan dikelola.
+- `GET /dashboard/filter-options`: `sub_units` = sub unit akun + sub unit jabatan berjalan karyawan dikelola.
+- Baris unggahan karyawan yang tidak dikelola: "Karyawan tidak termasuk karyawan yang Anda kelola" (`outside_sub_unit` =
+  true, tidak menggagalkan unggahan). Penolakan Lembur DW untuk karyawan yang pindah sub unit di tengah periode dihapus.
+
+**D. `employee_category = permanent_pkwt`** (Karyawan Tetap + Karyawan PKWT)
+
+- Diterima di `/attendance-imports` (status, template, preview, impor) dan `/overtime-entries`, hanya untuk
+  `lembur_reguler`. `daftar_hadir` → 422 "Karyawan Tetap & PKWT hanya untuk Lembur Reguler"; `lembur_dw` → 422 "Lembur DW
+  hanya untuk karyawan Casual". Status unggahan: `sections` hanya `lembur_reguler`.
+- Template: "Template Lembur Reguler Karyawan Tetap & PKWT - <Bulan Tahun>.xlsx", judul "LEMBUR REGULER KARYAWAN TETAP &
+  PKWT — ...". Kolom sama dengan Lembur Reguler.
+- Pesan kategori salah: "Kategori karyawan harus Casual, Daily Worker, atau Tetap & PKWT". `/attendance-summaries` dan
+  ekspor Daftar Upah tetap hanya `casual|daily_worker` ("Kategori karyawan harus Casual atau Daily Worker").
+- Baris lembur sudah membawa `employee.employment_status`. Rekap lembur: `cost` per baris dan `total_cost` per karyawan =
+  null untuk Tetap & PKWT.
+
+**E. Jenis upah dan ekspor**
+
+- `wage_type` "Flat Bulanan" → "Bulanan" (data lama dimigrasi, termasuk potret Daftar Upah terkunci). Impor skema upah
+  tetap menerima "Flat Bulanan". Pesan: "Jenis Upah harus Harian atau Bulanan".
+- `GET /payroll/export` menerima `employment_statuses[]` ("Karyawan Casual", "Karyawan Daily Worker"; minimal satu).
+  `employee_category` lama dipakai hanya bila `employment_statuses[]` kosong. 422 `errors.employment_statuses`: "Pilih
+  minimal satu status karyawan"; nilai lain: "Status karyawan harus Karyawan Casual atau Karyawan Daily Worker".
+- Nama file: "Daftar Upah Karyawan Casual & Daily Worker - 3 Kelompok - Oktober 2026 (DRAF).xlsx". `spkl_all` / `spkl_dw`
+  hanya berisi karyawan Casual (nama file "Karyawan Casual"); tanpa Casual = 422 `errors.document` "Lembur DW hanya untuk
+  karyawan Casual".
+
 ## 6. Catatan terbuka
 
 - Endpoint lama `POST /leave-requests/{id}/verify` masih bisa memverifikasi lembur (tanpa jam disetujui / biaya).

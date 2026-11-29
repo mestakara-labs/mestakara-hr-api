@@ -44,7 +44,7 @@ class ManagedEmployeeTest extends TestCase
     public function test_employee_options_list_active_employees_with_account_info(): void
     {
         $withMobile = $this->activeEmployeeIn(brmLevel: 3);
-        User::factory()->create(['employee_id' => $withMobile->id, 'role' => null]);
+        $mobileAccount = User::factory()->create(['employee_id' => $withMobile->id, 'role' => null, 'email' => 'ani@kebun.test']);
         $withRole = $this->activeEmployeeIn();
         $roleAccount = User::factory()->subUnitAdmin($this->gunungMas)->create(['employee_id' => $withRole->id]);
         $withoutAccount = $this->activeEmployeeIn();
@@ -54,6 +54,7 @@ class ManagedEmployeeTest extends TestCase
 
         $this->assertCount(3, $items);
         $this->assertSame('BRM 3', $items[$withMobile->id]['brm_level']);
+        $this->assertSame($mobileAccount->email, $items[$withMobile->id]['email']);
         $this->assertTrue($items[$withMobile->id]['has_mobile_account']);
         $this->assertNull($items[$withMobile->id]['admin_account_id']);
         $this->assertSame($roleAccount->id, $items[$withRole->id]['admin_account_id']);

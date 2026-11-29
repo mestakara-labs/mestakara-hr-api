@@ -38,7 +38,7 @@ class ManagedEmployeeService
     /**
      * Pilihan karyawan untuk form akun role & checklist karyawan dikelola: semua karyawan aktif, tanpa halaman.
      *
-     * @return list<array{employee: array<string, mixed>, brm_level: ?string, has_mobile_account: bool, admin_account_id: ?string}>
+     * @return list<array{employee: array<string, mixed>, email: ?string, brm_level: ?string, has_mobile_account: bool, admin_account_id: ?string}>
      */
     public function options(): array
     {
@@ -54,6 +54,8 @@ class ManagedEmployeeService
 
                 return [
                     'employee' => EmployeeIdentity::of($employee, $today),
+                    // Email akun mobile (= email akun role nantinya), atau email karyawan kalau belum punya akun.
+                    'email' => $employee->user?->email ?? $employee->email,
                     'brm_level' => $brmLevel === null ? null : "BRM {$brmLevel}",
                     'has_mobile_account' => $employee->user !== null && $employee->user->is_active,
                     'admin_account_id' => $employee->user?->role === null ? null : $employee->user->id,

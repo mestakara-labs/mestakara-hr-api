@@ -355,6 +355,7 @@ Sumber: `web/docs/prompt-backend-role-dikelola.md`. Keputusan pemilik di luar dr
   bertanda, absen manual, unggah absensi/lembur, data lembur, rekap lembur, dashboard & analitik, akun mobile, panel admin
   aplikasi (daftar & absenkan). Karyawan di luar daftar = 403 "Anda tidak memiliki akses ke data ini.".
 - Tetap per sub unit akun: regu, jadwal, lokasi absen, dan riwayat batch unggahan.
+- `GET /mobile/me`: `data.admin.managed_employees_count` (int; 0 = daftar belum diisi; null untuk Superadmin).
 - Filter sub unit (`sub_unit_id`, `sub_unit_ids[]`, `filters[sub_unit][]`) pada data karyawan TIDAK lagi 403; hanya
   menyaring di dalam karyawan dikelola.
 - `GET /dashboard/filter-options`: `sub_units` = sub unit akun + sub unit jabatan berjalan karyawan dikelola.

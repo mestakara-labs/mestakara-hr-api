@@ -5,6 +5,7 @@ namespace App\Services\Mobile;
 use App\Enums\Ability;
 use App\Enums\UserRole;
 use App\Models\User;
+use App\Services\Account\ManagedEmployeeService;
 use App\Support\LocalTime;
 
 /**
@@ -14,7 +15,7 @@ use App\Support\LocalTime;
  *     employment_status, work_group_name, supervisor_name, device: {name, bound_at} | null,
  *     capabilities: {can_clock_self, can_clock_for_subordinates, can_approve, can_self_service, can_submit_overtime,
  *                    is_superadmin, is_sub_unit_admin},
- *     admin: null | { role, sub_unit: {id, name} | null, abilities: [..] } }
+ *     admin: null | { role, sub_unit: {id, name} | null, abilities: [..], managed_employees_count: int | null } }
  */
 class MobileMe
 {
@@ -53,6 +54,8 @@ class MobileMe
                 'role' => $user->role->value,
                 'sub_unit' => $user->subUnit === null ? null : ['id' => $user->subUnit->id, 'name' => $user->subUnit->name],
                 'abilities' => array_map(fn (Ability $ability) => $ability->value, $user->role->abilities()),
+                // Jumlah karyawan dikelola (cakupan Admin Sub Unit); 0 = daftar belum diisi Superadmin. null = Superadmin.
+                'managed_employees_count' => ManagedEmployeeService::hasList($user) ? $user->managedEmployees()->count() : null,
             ],
         ];
     }

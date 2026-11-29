@@ -80,10 +80,12 @@ class MobileAdminTest extends TestCase
             ->assertJsonPath('data.capabilities.is_sub_unit_admin', true)
             ->assertJsonPath('data.capabilities.is_superadmin', false)
             ->assertJsonPath('data.admin.role', 'Admin Sub Unit')
-            ->assertJsonPath('data.admin.sub_unit.name', 'Kebun Kertamanah');
+            ->assertJsonPath('data.admin.sub_unit.name', 'Kebun Kertamanah')
+            ->assertJsonPath('data.admin.managed_employees_count', 3);
         $this->as($this->hendra)->getJson('/api/v1/mobile/me')
             ->assertJsonPath('data.capabilities.is_superadmin', true)
-            ->assertJsonPath('data.admin.sub_unit', null);
+            ->assertJsonPath('data.admin.sub_unit', null)
+            ->assertJsonPath('data.admin.managed_employees_count', null);
         $this->as($this->andiAccount)->getJson('/api/v1/mobile/me')->assertJsonPath('data.admin', null);
         $this->as($this->andiAccount)->getJson('/api/v1/mobile/admin/overview')->assertForbidden();
     }

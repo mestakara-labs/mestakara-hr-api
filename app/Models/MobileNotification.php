@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\SendMobilePush;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * Notifikasi aplikasi mobile (GET /mobile/notifications). Dikirim server: keputusan pengajuan, pengajuan baru untuk
- * atasan, pengingat atasan, slip upah terbit. Push (FCM) belum ada; aplikasi menarik daftar ini.
+ * atasan, pengingat atasan, slip upah terbit. Setiap baris baru juga dikirim sebagai push FCM ke HP yang terikat
+ * (App\Jobs\SendMobilePush, lewat antrean setelah transaksi selesai).
  */
 #[Fillable(['user_id', 'type', 'title', 'body', 'data', 'read_at'])]
 class MobileNotification extends Model
@@ -17,6 +19,13 @@ class MobileNotification extends Model
     use HasUuids;
 
     public const UPDATED_AT = null;
+
+    protected static function booted(): void
+    {
+        static::created(function (self $notification) {
+            dispatch(SendMobilePush::forNotification($notification))->afterCommit();
+        });
+    }
 
     protected function casts(): array
     {

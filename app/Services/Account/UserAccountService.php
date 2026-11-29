@@ -5,6 +5,7 @@ namespace App\Services\Account;
 use App\Enums\AccountEventType;
 use App\Enums\EmployeeActiveStatus;
 use App\Enums\UserRole;
+use App\Jobs\SendMobilePush;
 use App\Models\User;
 use App\Models\UserAccountEvent;
 use App\Services\Mobile\MobileTokenService;
@@ -117,6 +118,8 @@ class UserAccountService
             $this->managedEmployees->clear($user);
             $user->update(['role' => null, 'sub_unit_id' => null]);
             $this->tokens->revokeWeb($user);
+            // Aplikasi memuat ulang /mobile/me dan menyembunyikan panel admin.
+            dispatch(SendMobilePush::dataOnly($user, 'role_revoked'))->afterCommit();
         });
     }
 

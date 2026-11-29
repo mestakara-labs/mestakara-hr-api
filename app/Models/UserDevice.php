@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * pindah HP lewat "Lepas ikatan HP" oleh admin. Riwayat perangkat lama tetap disimpan.
  */
 #[Fillable([
-    'user_id', 'device_id', 'name', 'platform', 'os_version', 'app_version', 'bound_at', 'unbound_at',
+    'user_id', 'device_id', 'name', 'platform', 'os_version', 'app_version', 'push_token', 'push_token_updated_at', 'bound_at', 'unbound_at',
     'unbound_reason', 'unbound_by', 'last_seen_at', 'pending_events_count', 'pending_reported_at',
 ])]
 class UserDevice extends Model
@@ -25,6 +25,7 @@ class UserDevice extends Model
         return [
             'bound_at' => 'datetime',
             'unbound_at' => 'datetime',
+            'push_token_updated_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'pending_events_count' => 'integer',
             'pending_reported_at' => 'datetime',

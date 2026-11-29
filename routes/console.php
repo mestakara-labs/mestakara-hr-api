@@ -33,6 +33,10 @@ Artisan::command('hr:refresh-employee-status', function (EmployeeStatusService $
 
 Schedule::command('hr:refresh-employee-status')->dailyAt('00:05')->withoutOverlapping();
 
+// Worker antrean (push FCM aplikasi mobile) untuk shared hosting tanpa Supervisor: tiap menit memproses antrean sampai
+// kosong lalu berhenti (maks. 50 detik), jadi push bisa tertunda ± 1 menit. Gagal 3 kali = tercatat di failed_jobs.
+Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3')->everyMinute()->withoutOverlapping();
+
 /*
  * Buat jadwal kerja Draf BULAN DEPAN untuk semua regu yang belum punya (dibuat oleh "Sistem").
  * Admin SDM lalu memeriksa, mengubah sel bila perlu, dan menerbitkannya.

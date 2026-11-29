@@ -47,6 +47,7 @@ use App\Http\Controllers\Api\V1\Mobile\MobileOrganizationController;
 use App\Http\Controllers\Api\V1\Mobile\MobileOvertimeController;
 use App\Http\Controllers\Api\V1\Mobile\MobilePayslipController;
 use App\Http\Controllers\Api\V1\Mobile\MobileProfileController;
+use App\Http\Controllers\Api\V1\Mobile\MobilePushTokenController;
 use App\Http\Controllers\Api\V1\MobileAccount\MobileAccountController;
 use App\Http\Controllers\Api\V1\Organization\DivisionController;
 use App\Http\Controllers\Api\V1\Organization\OrganizationController;
@@ -472,8 +473,10 @@ Route::prefix('mobile')->group(function () {
         Route::post('/subordinate-attendance-events', [MobileAttendanceController::class, 'storeForSubordinates']);
         Route::get('/subordinate-attendance-events', [MobileAttendanceController::class, 'recordedForSubordinates']);
 
-        // Notifikasi
+        // Notifikasi & token push FCM perangkat ini
         Route::get('/notifications', [MobileOrganizationController::class, 'notifications']);
+        Route::post('/devices/push-token', [MobilePushTokenController::class, 'store']);
+        Route::delete('/devices/push-token', [MobilePushTokenController::class, 'destroy']);
         Route::post('/notifications/read', [MobileOrganizationController::class, 'readNotifications']);
 
         // Layanan mandiri (tahap 2): izin & cuti, lembur, slip upah, kelompok kerja, riwayat jabatan

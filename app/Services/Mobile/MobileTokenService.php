@@ -99,6 +99,8 @@ class MobileTokenService
         $current?->delete();
         if ($deviceId !== null) {
             MobileRefreshToken::query()->where('user_device_id', $deviceId)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+            // Sudah keluar dari HP ini: tidak menerima push lagi.
+            UserDevice::query()->whereKey($deviceId)->update(['push_token' => null, 'push_token_updated_at' => now()]);
         }
     }
 

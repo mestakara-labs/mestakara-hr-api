@@ -177,7 +177,7 @@ Mengikuti `API-MOBILE.md` dan mockup. Setiap respons membawa header `x-server-ti
 7. **Sumber absensi baru `supervisor`** (prioritas sama dengan `mobile`). Verifikasi izin/cuti menulis dengan sumber `manual`, jadi menimpa absen mobile hari itu.
 8. **Kerahasiaan curhat anonim**: selain tanpa `employee_id`/`attendance_event_id`/`received_at`, id-nya UUID acak (bukan berurutan waktu) dan tabel tanpa `created_at`, supaya tidak bisa dicocokkan dengan absen.
 9. **Akumulasi izin/cuti** dihitung dari pengajuan yang **disetujui** per tanggal mulai; `pending_days` dari yang masih menunggu.
-10. **Notifikasi** disimpan di tabel `mobile_notifications` dan ditarik aplikasi; push (FCM) belum ada.
+10. **Notifikasi** disimpan di tabel `mobile_notifications` dan ditarik aplikasi; setiap baris baru juga dikirim sebagai push FCM (lihat bagian 8).
 11. **Perkiraan upah lembur** memakai rumus Lembur DW (`DwPay`, tarif = gaji pokok ÷ pembagi, pengali jam pertama/berikutnya).
 12. **Payslip**: slip terbit dari potret Daftar Upah (`payroll_snapshot_rows`) saat periode dikunci (bila `payslip_auto_publish`), dan **ditarik saat kunci dibuka**.
 13. Admin Sub Unit **tidak boleh membantu (reset/lepas/cabut) akun yang berperan web**, demi keamanan.
@@ -188,4 +188,35 @@ Mengikuti `API-MOBILE.md` dan mockup. Setiap respons membawa header `x-server-ti
 - Jalankan `php artisan migrate`. Sebelumnya sebaiknya cek nilai pengenal yang bentrok antar-akun (email vs NIK vs No. Registrasi); migrasi tidak memeriksanya.
 - Cron baru: `hr:anonymize-wellbeing-notes` (01:30) dan `hr:remind-supervisors` (07:00); scheduler yang sudah ada cukup.
 - `config/hr.php`: `timezone` (bawaan Asia/Jakarta) dan `mobile.*` (umur token, masa tenggang) bisa diatur lewat env.
-- Belum ada: verifikasi Play Integrity (P1), unggah lampiran surat tugas dinas luar, push notification.
+- Belum ada: verifikasi Play Integrity (P1), unggah lampiran surat tugas dinas luar.
+- Push FCM: lihat bagian 8 (cron tiap menit, `.env` FCM, file service account).
+
+## 8. Push notification FCM (29 Nov 2026)
+
+Keputusan pemilik: token disimpan di perangkat TERIKAT (satu HP = satu token), pengiriman lewat antrean, tanpa paket
+composer tambahan (JWT service account ditandatangani openssl, token akses di-cache ± 55 menit).
+
+**Kontrak aplikasi**
+
+- `POST /mobile/devices/push-token { token (≤ 512), platform: android|ios }` → 204. Token disimpan di perangkat milik
+  token login yang dipakai. Token yang sama di perangkat akun lain dikosongkan (HP dipakai bergantian).
+- `DELETE /mobile/devices/push-token { token }` → 204 (tidak ada = tetap 204). Logout juga mengosongkan token perangkat
+  itu; lepas ikatan HP otomatis menghentikan push karena push hanya ke perangkat yang masih terikat.
+- Setiap baris `mobile_notifications` baru → job `App\Jobs\SendMobilePush` (antrean, 3 kali percobaan, jeda 30 / 120
+  detik) → FCM HTTP v1: `notification { title, body }`, `data { type, id, route }` (semua teks), `android { priority: high,
+  notification.channel_id: "server_notice" }`. `id` = id notifikasi; `route` = `/payslips` untuk `payslip_published`,
+  selain itu `/notifications`.
+- Peran admin dicabut → pesan data saja `{ type: "role_revoked", id: "", route: "" }`.
+- Token yang dibalas `UNREGISTERED` / `NOT_FOUND` / `INVALID_ARGUMENT` dihapus. Akun nonaktif / tanpa token / FCM belum
+  dikonfigurasi = dilewati (notifikasi tetap ada di `/mobile/notifications`).
+
+**Deploy (shared hosting cPanel, tanpa Supervisor)**
+
+1. Cron tiap menit: `* * * * * cd /home/USER/path/ke/api && /path/php-8.4 artisan schedule:run >> /dev/null 2>&1`.
+   Scheduler menjalankan `queue:work --stop-when-empty --max-time=50 --tries=3` tiap menit, jadi push tertunda ± 1 menit.
+2. `.env`: `QUEUE_CONNECTION=database`, `FCM_PROJECT_ID=mestakara-hr`, `FCM_CREDENTIALS=/home/USER/path/ke/api/storage/app/private/firebase.json`.
+3. File service account dari Firebase Console (Project settings → Service accounts → Generate new private key) diunggah
+   ke `storage/app/private/` (bukan `public_html`), izin 600, TIDAK di-commit.
+4. Cek ke hosting: cron per menit diizinkan, batas waktu proses CLI ≥ 60 detik, koneksi keluar HTTPS ke
+   `oauth2.googleapis.com` & `fcm.googleapis.com`, ekstensi `openssl` aktif.
+5. Push gagal permanen: `php artisan queue:failed`, kirim ulang `php artisan queue:retry all`.

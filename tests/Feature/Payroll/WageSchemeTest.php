@@ -55,12 +55,12 @@ class WageSchemeTest extends TestCase
     public function test_migration_renames_flat_monthly_wage_type_to_monthly(): void
     {
         $scheme = $this->scheme($this->dailyWorker('Ani'), ['effective_date' => '2026-01-01']);
-        DB::table('employee_wage_schemes')->whereKey($scheme->id)->update(['wage_type' => 'Flat Bulanan']);
+        DB::table('employee_wage_schemes')->where('id', $scheme->id)->update(['wage_type' => 'Flat Bulanan']);
         $migration = require database_path('migrations/2026_11_29_133715_rename_flat_monthly_wage_type_to_monthly.php');
 
         $migration->up();
 
-        $this->assertSame('Bulanan', DB::table('employee_wage_schemes')->whereKey($scheme->id)->value('wage_type'));
+        $this->assertSame('Bulanan', DB::table('employee_wage_schemes')->where('id', $scheme->id)->value('wage_type'));
         $this->getJson('/api/v1/wage-schemes')->assertOk()->assertJsonPath('data.0.wage_scheme.wage_type', 'Bulanan');
     }
 

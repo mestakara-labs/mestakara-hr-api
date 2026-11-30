@@ -18,6 +18,7 @@ use App\Services\Payroll\PdfRenderer;
 use App\Services\Schedule\SchedulePeriodService;
 use App\Services\SelfService\SelfServiceService;
 use App\Services\Wellbeing\WellbeingService;
+use App\Support\DataPeriod;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
@@ -31,7 +32,7 @@ Artisan::command('hr:refresh-employee-status', function (EmployeeStatusService $
     $this->info("Status kepegawaian diperbarui. {$changed} karyawan berubah status.");
 })->purpose('Perbarui status kepegawaian karyawan dari riwayat Penambahan & Penonaktifan');
 
-Schedule::command('hr:refresh-employee-status')->dailyAt('00:05')->withoutOverlapping();
+Schedule::command('hr:refresh-employee-status')->dailyAt('00:05')->timezone(DataPeriod::TIMEZONE)->withoutOverlapping();
 
 // Worker antrean (push FCM aplikasi mobile) untuk shared hosting tanpa Supervisor: tiap menit memproses antrean sampai
 // kosong lalu berhenti (maks. 50 detik), jadi push bisa tertunda ± 1 menit. Gagal 3 kali = tercatat di failed_jobs.

@@ -82,4 +82,13 @@ class DataPeriod
     {
         return Carbon::now(self::TIMEZONE)->startOfDay();
     }
+
+    /**
+     * Tanggal hari ini menurut waktu kantor (WIB), dibuat di zona waktu aplikasi supaya bisa dibandingkan langsung
+     * dengan TMT / tanggal di database (00:00–06:59 WIB tetap terhitung tanggal WIB, bukan tanggal UTC kemarin).
+     */
+    public static function todayDate(): Carbon
+    {
+        return Carbon::parse(self::today()->toDateString());
+    }
 }

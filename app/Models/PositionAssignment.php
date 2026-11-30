@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\AssignmentPeriod;
 use App\Enums\AssignmentStatus;
 use App\Models\Concerns\Auditable;
+use App\Support\DataPeriod;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -123,7 +124,7 @@ class PositionAssignment extends Model
      */
     public function scopeActive(Builder $query, ?Carbon $date = null): void
     {
-        $day = ($date ?? Carbon::today())->toDateString();
+        $day = ($date ?? DataPeriod::todayDate())->toDateString();
 
         $query->whereDate('start_date', '<=', $day)
             ->where(fn (Builder $query) => $query->whereNull('end_date')->orWhereDate('end_date', '>=', $day));
@@ -132,7 +133,7 @@ class PositionAssignment extends Model
     /** Masa tugas pada hari ini: Akan Datang, Aktif, atau Selesai. */
     public function period(): AssignmentPeriod
     {
-        $today = Carbon::today();
+        $today = DataPeriod::todayDate();
 
         if ($this->start_date->greaterThan($today)) {
             return AssignmentPeriod::Upcoming;

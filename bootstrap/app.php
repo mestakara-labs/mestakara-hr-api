@@ -65,10 +65,11 @@ return Application::configure(basePath: dirname(__DIR__))
          * (lihat App\Support\ApiResponse), supaya front end cukup membaca satu bentuk.
          */
 
-        // 422 — isian tidak valid / aturan bisnis dilanggar. errors = { isian: [pesan] }.
+        // 422 — isian tidak valid / aturan bisnis dilanggar. errors = { isian: [pesan] }; message = pesan pertama
+        // (sama dengan mobile), supaya alasannya tetap terbaca walau front end hanya menampilkan message.
         $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
-                return ApiResponse::error('Data yang dikirim belum benar.', 422, $e->errors());
+                return ApiResponse::error(collect($e->errors())->flatten()->first() ?? 'Data yang dikirim belum benar.', 422, $e->errors());
             }
         });
 

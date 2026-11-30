@@ -226,9 +226,23 @@ class ActivationTest extends TestCase
     {
         $active = Employee::factory()->active()->create();
 
-        $errors = $this->send('/api/v1/employee-additions', $this->form([], ['employee_id' => $active->id]))->json('errors');
+        $response = $this->send('/api/v1/employee-additions', $this->form([], ['employee_id' => $active->id]))->assertUnprocessable();
 
-        $this->assertSame("{$active->name} sudah aktif", $errors['items.baru-1.employee_id'][0]);
+        $this->assertSame("{$active->name} sudah aktif", $response->json('errors')['items.baru-1.employee_id'][0]);
+        // Pesan 422 = alasan pertama, bukan teks umum.
+        $response->assertJsonPath('message', "{$active->name} sudah aktif");
+    }
+
+    public function test_tmt_today_in_wib_activates_even_before_7am_while_utc_is_still_yesterday(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-01 01:30:00', 'Asia/Jakarta'));   // UTC: 30 Nov 18:30
+
+        $this->send('/api/v1/employee-additions', $this->form([], ['effective_date' => '2026-12-01', ...$this->placement()]))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.employee.active_status', 'Aktif');
+
+        $this->assertSame('Aktif', $this->newcomer->refresh()->active_status);
+        $this->assertTrue($this->newcomer->assignments()->sole()->isActive());
     }
 
     public function test_only_draft_can_be_updated_or_deleted(): void

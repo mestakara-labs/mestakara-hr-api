@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\UserAccountEvent;
 use App\Services\Account\ManagedEmployeeService;
 use App\Services\Mobile\MobileTokenService;
+use App\Support\DataPeriod;
 use Illuminate\Support\Carbon;
 use WeakMap;
 
@@ -41,7 +42,7 @@ class EmployeeStatusService
      */
     public function events(Employee $employee, ?Carbon $until = null): array
     {
-        $until ??= Carbon::today();
+        $until ??= DataPeriod::todayDate();
         $all = $this->rememberedEvents === null
             ? $this->allEvents($employee)
             : $this->rememberedEvents[$employee] ??= $this->allEvents($employee);
@@ -199,7 +200,7 @@ class EmployeeStatusService
      */
     public function serviceMonths(Employee $employee, ?Carbon $until = null): int
     {
-        $until ??= Carbon::today();
+        $until ??= DataPeriod::todayDate();
         $total = 0;
         $activeSince = null;
 

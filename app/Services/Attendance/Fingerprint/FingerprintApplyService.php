@@ -99,7 +99,7 @@ class FingerprintApplyService
                 $old->update(['status' => FingerprintConversionStatus::Superseded, 'superseded_by_id' => $conversion->id]);
             }
 
-            $cells = collect($preview->rows)->flatMap(fn (array $row) => $row['cells']);
+            $cells = collect($preview->rows)->flatMap(fn (array $row) => FingerprintPreview::fileCells($row['cells']));
             $user = auth()->user();
             $result = [
                 'employees_filled' => $preview->summary['employees_filled'],

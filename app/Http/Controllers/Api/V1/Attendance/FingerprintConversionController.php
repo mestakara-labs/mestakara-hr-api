@@ -198,8 +198,8 @@ class FingerprintConversionController extends Controller
     /**
      * Pratinjau Daftar Hadir
      *
-     * Per karyawan tercocokkan × tanggal rentang file. `cells[].flag`: from_mobile | conflict | carried_over |
-     * night_scan_no_schedule | null; `source`: finger_print | import_excel | mobile | supervisor | manual | null (kosong).
+     * Per karyawan tercocokkan × SELURUH tanggal periode. `cells[].flag`: from_mobile | conflict | carried_over |
+     * night_scan_no_schedule | outside_file (tanggal di luar rentang file: tidak ditulis, tidak ikut total) | null; `source`: finger_print | import_excel | mobile | supervisor | manual | null (kosong).
      */
     public function preview(FingerprintPreviewRequest $request, FingerprintConversion $conversion): JsonResponse
     {

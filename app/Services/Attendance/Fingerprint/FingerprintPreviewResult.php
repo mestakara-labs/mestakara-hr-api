@@ -5,7 +5,7 @@ namespace App\Services\Attendance\Fingerprint;
 /**
  * Hasil FingerprintPreview::build().
  *
- *   dates    tanggal rentang file "YYYY-MM-DD"
+ *   dates    SELURUH tanggal periode "YYYY-MM-DD" (tanggal di luar rentang file: sel flag outside_file)
  *   rows     per karyawan tercocokkan (dikunci id karyawan); kunci berawalan "_" hanya untuk internal
  *   summary  ringkasan pratinjau (kontrak B5)
  *   writes   penulisan saat diterapkan: values null = kosongkan, ['status_code' => K/L] = tulis

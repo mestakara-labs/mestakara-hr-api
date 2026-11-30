@@ -176,6 +176,30 @@ class FingerprintApplyTest extends TestCase
     }
 
     /** @param  array<string, list<string>>  $scans */
+    public function test_a_file_covering_part_of_the_month_converts_with_the_remaining_dates_left_empty(): void
+    {
+        $this->storeCode($this->ani, '2026-10-29', 'S');   // tanggal di luar file: tidak disentuh, tampil apa adanya
+        $id = $this->uploadFingerprint(
+            [['machine_id' => '1218', 'machine_name' => 'ANI SURYANI', 'scans' => ['2026-10-02' => ['07:00', '15:00'], '2026-10-27' => ['07:00']]]],
+            end: '2026-10-27',
+        )->assertCreated()->assertJsonPath('data.file_period_end', '2026-10-27')->json('data.id');
+
+        $preview = $this->getJson("/api/v1/fingerprint-conversions/{$id}/preview")
+            ->assertOk()
+            ->assertJsonCount(31, 'data.dates')
+            ->assertJsonPath('data.dates.30', '2026-10-31')
+            ->assertJsonPath('data.summary.k_days', 2)
+            ->assertJsonPath('data.rows.0.totals', ['k' => 2, 'l' => 0, 'i_s' => 0]);
+        $cells = collect($preview->json('data.rows.0.cells'))->keyBy('date');
+        $this->assertSame(['code' => 'K', 'flag' => null], array_intersect_key($cells['2026-10-27'], array_flip(['code', 'flag'])));
+        $this->assertSame(['code' => null, 'flag' => 'outside_file', 'source' => null], array_intersect_key($cells['2026-10-28'], array_flip(['code', 'flag', 'source'])));
+        $this->assertSame(['code' => 'S', 'flag' => 'outside_file', 'source' => 'import_excel'], array_intersect_key($cells['2026-10-29'], array_flip(['code', 'flag', 'source'])));
+
+        $this->postJson("/api/v1/fingerprint-conversions/{$id}/apply")->assertOk()->assertJsonPath('data.k_days', 2)->assertJsonPath('data.kept_days', 0);
+
+        $this->assertSame(['2026-10-02' => 'K finger_print', '2026-10-27' => 'K finger_print', '2026-10-29' => 'S import_excel'], $this->days());
+    }
+
     private function convert(array $scans): string
     {
         return $this->uploadFingerprint([['machine_id' => '1218', 'machine_name' => 'ANI SURYANI', 'scans' => $scans]])

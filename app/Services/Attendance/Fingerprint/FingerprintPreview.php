@@ -15,7 +15,10 @@ use Illuminate\Support\Collection;
 
 /**
  * PRATINJAU konversi (dihitung ulang setiap dibuka, tidak disimpan) = apa yang akan ditulis saat diterapkan.
- * Hanya karyawan TERCOCOKKAN (FingerprintMatcher) dan tanggal DI DALAM rentang file.
+ * Hanya karyawan TERCOCOKKAN (FingerprintMatcher). Kolom = SELURUH tanggal periode; hanya tanggal DI DALAM rentang file
+ * yang diproses. File sebagian bulan (mis. 1–27 Nov) tetap bisa dikonversi: tanggal di luar rentang file
+ * (flag outside_file) tidak ditulis saat diterapkan — tampil kosong, atau isi tersimpan dari sumber lain apa adanya —
+ * dan tidak ikut total / ringkasan.
  *
  * 1. Shift malam (pengaturan night_shift_carry_over aktif): scan s di tanggal d dipindah ke d-1 bila
  *      a. Jadwal Kerja d-1 memakai shift lintas tengah malam (beberapa baris: planned_end paling akhir),
@@ -46,6 +49,9 @@ class FingerprintPreview
 
     public const FLAG_NIGHT_SCAN_NO_SCHEDULE = 'night_scan_no_schedule';
 
+    /** Tanggal periode di luar rentang file: tidak diproses & tidak ditulis. */
+    public const FLAG_OUTSIDE_FILE = 'outside_file';
+
     public function __construct(private FingerprintMatcher $matcher) {}
 
     /**
@@ -61,11 +67,15 @@ class FingerprintPreview
         for ($date = $start->copy(); $date->lessThanOrEqualTo($end); $date->addDay()) {
             $dates[] = $date->toDateString();
         }
+        $period = new AttendancePeriod($conversion->period);
+        $periodDates = array_values(array_unique([...$period->dates(), ...$dates]));
+        sort($periodDates);
+        $inFile = array_flip($dates);
 
         $employeeIds = array_keys($match->matched);
         $schedules = $this->schedules($employeeIds, $start->copy()->subDay(), $end);
-        $existing = $this->existingDays($employeeIds, $start, $end);
-        $periodKs = $this->periodKCounts($employeeIds, new AttendancePeriod($conversion->period), $start, $end);
+        $existing = $this->existingDays($employeeIds, Carbon::parse($periodDates[0]), Carbon::parse(end($periodDates)));
+        $periodKs = $this->periodKCounts($employeeIds, $period, $start, $end);
 
         $rows = [];
         $writes = [];
@@ -76,7 +86,13 @@ class FingerprintPreview
             $totals['dropped_scans'] += $dropped;
 
             $cells = [];
-            foreach ($dates as $date) {
+            foreach ($periodDates as $date) {
+                if (! isset($inFile[$date])) {
+                    $cells[] = $this->outsideFileCell($date, $existing[$employeeId][$date] ?? null);
+
+                    continue;
+                }
+
                 [$cell, $write] = $this->cell(
                     $entry['employee'],
                     $date,
@@ -95,7 +111,7 @@ class FingerprintPreview
             $rows[$employeeId] = $this->row($entry, $cells, $periodKs[$employeeId] ?? 0, $match->rows);
         }
 
-        return new FingerprintPreviewResult($dates, $rows, $this->summary($rows, $match, $totals), $writes, ['night_shift_carry_over' => $carryOver]);
+        return new FingerprintPreviewResult($periodDates, $rows, $this->summary($rows, $match, $totals), $writes, ['night_shift_carry_over' => $carryOver]);
     }
 
     /**
@@ -170,6 +186,19 @@ class FingerprintPreview
     }
 
     /**
+     * Sel tanggal periode di luar rentang file: isi tersimpan apa adanya (biasanya kosong), tidak ditulis.
+     *
+     * @return array<string, mixed>
+     */
+    private function outsideFileCell(string $date, ?AttendanceDay $day): array
+    {
+        return [
+            'date' => $date, 'code' => $day?->status_code->value, 'flag' => self::FLAG_OUTSIDE_FILE,
+            'scans' => [], 'carried_scans' => [], 'source' => $day?->source->value,
+        ];
+    }
+
+    /**
      * Satu sel pratinjau + penulisan saat diterapkan (null = tidak ditulis, false = kosongkan, string = kode).
      *
      * @param  list<string>  $own
@@ -234,7 +263,7 @@ class FingerprintPreview
     private function row(array $entry, array $cells, int $kOutsideFile, array $matchRows): array
     {
         $periodEmployee = $entry['employee'];
-        $codes = array_count_values(array_filter(array_column($cells, 'code')));
+        $codes = array_count_values(array_filter(array_column(self::fileCells($cells), 'code')));
         $costCenter = $periodEmployee->costCenter?->costCenter;
         $results = array_column($matchRows, 'result', 'machine_id');
         $k = $codes[AttendanceCode::Work->value] ?? 0;
@@ -268,7 +297,7 @@ class FingerprintPreview
      */
     private function summary(array $rows, FingerprintMatchResult $match, array $totals): array
     {
-        $cells = collect($rows)->flatMap(fn (array $row) => $row['cells']);
+        $cells = collect($rows)->flatMap(fn (array $row) => self::fileCells($row['cells']));
         $flags = $cells->countBy(fn (array $cell) => $cell['flag'] ?? '');
 
         return [
@@ -388,6 +417,17 @@ class FingerprintPreview
                 ->all(),
             'total' => $rows->count(),
         ];
+    }
+
+    /**
+     * Sel di dalam rentang file saja (tanpa outside_file).
+     *
+     * @param  list<array<string, mixed>>  $cells
+     * @return list<array<string, mixed>>
+     */
+    public static function fileCells(array $cells): array
+    {
+        return array_values(array_filter($cells, fn (array $cell) => $cell['flag'] !== self::FLAG_OUTSIDE_FILE));
     }
 
     /** @return Collection<int, string> nilai flag yang bisa dipakai menyaring pratinjau */

@@ -2,6 +2,7 @@
 
 namespace App\Services\Attendance\Fingerprint;
 
+use App\Enums\AttendanceSource;
 use App\Enums\EmployeeCategory;
 use App\Enums\FingerprintEmployeeGroup;
 use App\Models\AttendanceDay;
@@ -17,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  * (konversi kelompok "all" diekspor per kategori: Casual dan Daily Worker),
  * jadi bisa diunggah ulang lewat Unggah Absensi. Isinya Daftar Hadir SETELAH konversi diterapkan:
  * karyawan tercocokkan memakai kode pratinjau di rentang file; tanggal lain & karyawan lain memakai kode tersimpan.
+ * Kode bersumber Unggah Daftar Hadir (import_excel) TIDAK ikut: tanggal tanpa data finger print dibiarkan kosong
+ * (kecuali diisi mobile / atasan / manual).
  */
 class FingerprintExport
 {
@@ -41,6 +44,7 @@ class FingerprintExport
             ->whereIn('employee_id', $employees->keys()->all())
             ->where('date', '>=', $period->start()->toDateString())
             ->where('date', '<', $period->end()->addDay()->toDateString())
+            ->where('source', '!=', AttendanceSource::ImportExcel->value)
             ->get()
             ->each(function (AttendanceDay $day) use (&$codes, $employees) {
                 $date = $day->date->toDateString();
@@ -53,7 +57,7 @@ class FingerprintExport
                 continue;
             }
             foreach ($row['cells'] as $cell) {
-                if ($cell['code'] === null) {
+                if ($cell['code'] === null || $cell['source'] === AttendanceSource::ImportExcel->value) {
                     unset($codes[$employeeId][$cell['date']]);
                 } else {
                     $codes[$employeeId][$cell['date']] = $cell['code'];

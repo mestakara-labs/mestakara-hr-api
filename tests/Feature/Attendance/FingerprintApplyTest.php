@@ -151,7 +151,9 @@ class FingerprintApplyTest extends TestCase
 
     public function test_export_is_a_reuploadable_attendance_list_with_the_conversion_codes(): void
     {
-        $this->storeCode($this->ani, '2026-10-25', 'S');    // di luar rentang file: kode tersimpan ikut
+        $this->storeCode($this->ani, '2026-10-03', 'S');    // Unggah Daftar Hadir, tanpa scan: tidak ikut diekspor
+        $this->storeCode($this->ani, '2026-10-25', 'S');    // Unggah Daftar Hadir di luar rentang file: tidak ikut
+        $this->storeCode($this->ani, '2026-10-26', 'I', AttendanceSource::Manual);   // input manual: ikut
         $id = $this->uploadFingerprint(
             [['machine_id' => '1218', 'machine_name' => 'ANI SURYANI', 'scans' => ['2026-10-02' => ['07:00']]]],
             start: '2026-10-01',
@@ -169,7 +171,7 @@ class FingerprintApplyTest extends TestCase
             ->mapWithKeys(fn (int $day) => [$day => (string) $sheet->getCell(AttendanceListLayout::dateLetter($day).$row)->getValue()])
             ->filter()
             ->all();
-        $this->assertSame([2 => 'K', 25 => 'S'], $codes);
+        $this->assertSame([2 => 'K', 26 => 'I'], $codes);
 
         // Bisa diunggah ulang lewat Unggah Absensi.
         $this->preview($spreadsheet, 'daftar_hadir')->assertOk();

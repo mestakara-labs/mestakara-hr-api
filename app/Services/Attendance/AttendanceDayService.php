@@ -10,6 +10,7 @@ use App\Models\AttendanceDay;
 use App\Models\AttendanceEvent;
 use App\Models\AttendanceEventReview;
 use App\Models\AttendanceImportBatch;
+use App\Models\FingerprintConversion;
 use App\Models\PayrollPeriod;
 use App\Services\Dashboard\DashboardCache;
 use Illuminate\Support\Arr;
@@ -31,7 +32,8 @@ use Illuminate\Support\Str;
  * MENGOSONGKAN satu hari (sel kosong = tidak masuk) memakai aturan yang sama: barisnya dihapus (Dihapus);
  * hari yang memang belum ada = Tidak Berubah.
  *
- * Hanya data TERAKHIR yang disimpan (tanpa riwayat perubahan): source, import_batch_id, updated_by, updated_at.
+ * Hanya data TERAKHIR yang disimpan (tanpa riwayat perubahan): source, import_batch_id, fingerprint_conversion_id,
+ * updated_by, updated_at.
  * Penyimpan terakhir yang berlaku. Konflik tidak disimpan di sini; pemanggil (mis. impor Excel) yang mencatatnya.
  *
  *   write()      satu tanggal
@@ -73,10 +75,15 @@ class AttendanceDayService
      * Tulis / kosongkan BANYAK tanggal sekaligus. Hasilnya outcome per item, urutan sama dengan $items.
      *
      * @param  list<array{employee_id: string, date: Carbon|string, values: array<string, mixed>|null}>  $items  values null = kosongkan
+     * @param  FingerprintConversion|null  $conversion  konversi finger print penulis (hanya untuk sumber finger_print); sumber lain mengosongkan penandanya
      * @return list<AttendanceWriteOutcome>
      */
-    public function writeMany(array $items, AttendanceSource $source, ?AttendanceImportBatch $batch = null): array
-    {
+    public function writeMany(
+        array $items,
+        AttendanceSource $source,
+        ?AttendanceImportBatch $batch = null,
+        ?FingerprintConversion $conversion = null,
+    ): array {
         if ($items === []) {
             return [];
         }
@@ -88,7 +95,7 @@ class AttendanceDayService
             ->pluck('period')
             ->flip();
 
-        return DB::transaction(function () use ($items, $source, $batch, $lockedPeriods) {
+        return DB::transaction(function () use ($items, $source, $batch, $conversion, $lockedPeriods) {
             $existing = $this->existingDays($items);
             $now = now();
             $userId = auth()->id();
@@ -131,6 +138,7 @@ class AttendanceDayService
                         'date' => $item['date'],
                         'source' => $source,
                         'import_batch_id' => $batch?->id,
+                        'fingerprint_conversion_id' => $conversion?->id,
                         'updated_by' => $userId,
                     ]);
                     $new->id = (string) Str::uuid7();
@@ -157,7 +165,12 @@ class AttendanceDayService
                     continue;
                 }
 
-                $day->forceFill(['source' => $source, 'import_batch_id' => $batch?->id, 'updated_by' => $userId])->save();
+                $day->forceFill([
+                    'source' => $source,
+                    'import_batch_id' => $batch?->id,
+                    'fingerprint_conversion_id' => $conversion?->id,
+                    'updated_by' => $userId,
+                ])->save();
                 $outcomes[] = AttendanceWriteOutcome::Updated;
             }
 

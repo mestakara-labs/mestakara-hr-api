@@ -370,7 +370,7 @@ class AttendanceRecords
             $sources = [];
             foreach ($recorders as $recorder) {
                 $sources = [...$sources, ...match ($recorder) {
-                    'self' => [AttendanceSource::Mobile->value, AttendanceSource::ImportExcel->value],
+                    'self' => [AttendanceSource::Mobile->value, AttendanceSource::ImportExcel->value, AttendanceSource::FingerPrint->value],
                     'supervisor' => [AttendanceSource::Supervisor->value],
                     'admin' => [AttendanceSource::Manual->value],
                 }];

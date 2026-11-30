@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'employee_id', 'date', 'status_code', 'clock_in_at', 'clock_out_at', 'worked_minutes', 'late_minutes',
-    'early_leave_minutes', 'schedule_id', 'source', 'import_batch_id', 'notes', 'updated_by',
+    'early_leave_minutes', 'schedule_id', 'source', 'import_batch_id', 'fingerprint_conversion_id', 'notes', 'updated_by',
 ])]
 class AttendanceDay extends Model
 {
@@ -55,6 +55,12 @@ class AttendanceDay extends Model
     public function importBatch(): BelongsTo
     {
         return $this->belongsTo(AttendanceImportBatch::class, 'import_batch_id');
+    }
+
+    /** Konversi finger print yang terakhir menulis hari ini (hanya bila source = finger_print). */
+    public function fingerprintConversion(): BelongsTo
+    {
+        return $this->belongsTo(FingerprintConversion::class);
     }
 
     public function updater(): BelongsTo

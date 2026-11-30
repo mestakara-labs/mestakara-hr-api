@@ -7,6 +7,7 @@ use App\Enums\AttendanceWriteOutcome;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
+use App\Models\FingerprintConversion;
 use App\Models\OvertimeEntry;
 use App\Models\PayrollPeriod;
 use App\Models\User;
@@ -148,6 +149,29 @@ class AttendanceDayServiceTest extends TestCase
         $this->assertCount(1, $summary[$this->employee->id]['dw_overtime']);
         $this->assertSame(0, $summary[$other->id]['paid_days']);
         $this->assertSame([], $summary[$other->id]['regular_overtime']);
+    }
+
+    public function test_finger_print_and_excel_replace_each_other_and_mobile_wins_over_both(): void
+    {
+        $conversion = FingerprintConversion::factory()->create();
+        $this->write(['status_code' => 'S'], AttendanceSource::ImportExcel);
+
+        $outcome = $this->service->writeMany(
+            [['employee_id' => $this->employee->id, 'date' => '2026-10-01', 'values' => ['status_code' => 'K']]],
+            AttendanceSource::FingerPrint,
+            conversion: $conversion,
+        )[0];
+
+        $this->assertSame(AttendanceWriteOutcome::Updated, $outcome);
+        $day = AttendanceDay::sole();
+        $this->assertSame([AttendanceSource::FingerPrint, $conversion->id], [$day->source, $day->fingerprint_conversion_id]);
+
+        // Excel ditulis lagi: menang (setara), penanda konversi dikosongkan.
+        $this->assertSame(AttendanceWriteOutcome::Updated, $this->write(['status_code' => 'I'], AttendanceSource::ImportExcel));
+        $this->assertNull(AttendanceDay::sole()->fingerprint_conversion_id);
+
+        $this->write(['status_code' => 'K'], AttendanceSource::Mobile);
+        $this->assertSame(AttendanceWriteOutcome::Conflict, $this->write(['status_code' => 'L'], AttendanceSource::FingerPrint));
     }
 
     private function write(array $values, AttendanceSource $source): AttendanceWriteOutcome

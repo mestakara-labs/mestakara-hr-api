@@ -19,8 +19,10 @@ enum AuditAction: string
     case Approved = 'disetujui';
     case Adjusted = 'disesuaikan';
     case Rejected = 'ditolak';
-    /** Absen manual dibatalkan. */
+    /** Absen manual dibatalkan / penerapan konversi finger print dibatalkan. */
     case Cancelled = 'dibatalkan';
+    /** Konversi finger print diterapkan ke Daftar Hadir. */
+    case Applied = 'diterapkan';
     /** Data rahasia dibuka / diunduh (Rekap Upah di aplikasi). */
     case Viewed = 'dilihat';
     case Downloaded = 'diunduh';

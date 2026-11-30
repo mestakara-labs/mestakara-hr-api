@@ -66,6 +66,10 @@ enum AuditEntity: string
     case OvertimeRequest = 'lembur';
     /** Absen manual oleh atasan / admin: dibuat, dibatalkan. */
     case ManualAttendance = 'absen-manual';
+    /** Konversi Finger Print: diterapkan, dibatalkan. */
+    case FingerprintConversion = 'konversi-finger-print';
+    case MachineIdMapping = 'pemetaan-id-mesin';
+    case FingerprintConversionSetting = 'pengaturan-finger-print';
 
     public function label(): string
     {
@@ -114,6 +118,9 @@ enum AuditEntity: string
             self::SelfServiceRequest => 'Pengajuan',
             self::OvertimeRequest => 'Lembur',
             self::ManualAttendance => 'Absen Manual',
+            self::FingerprintConversion => 'Konversi Finger Print',
+            self::MachineIdMapping => 'Pemetaan ID Mesin',
+            self::FingerprintConversionSetting => 'Pengaturan Finger Print',
         };
     }
 
@@ -157,6 +164,8 @@ enum AuditEntity: string
             Models\AttendanceLocation::class => self::AttendanceLocation,
             Models\LeaveType::class => self::LeaveType,
             Models\SelfServiceSetting::class => self::SelfServiceSetting,
+            Models\MachineIdMapping::class => self::MachineIdMapping,
+            Models\FingerprintConversionSetting::class => self::FingerprintConversionSetting,
         };
     }
 

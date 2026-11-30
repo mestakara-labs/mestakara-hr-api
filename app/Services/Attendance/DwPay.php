@@ -2,21 +2,23 @@
 
 namespace App\Services\Attendance;
 
+use App\Enums\EmployeeCategory;
 use App\Models\EmployeeWageScheme;
 use App\Models\OvertimeSetting;
 
 /**
- * PERHITUNGAN UPAH LEMBUR DW (semua angka dari Pengaturan Lembur):
+ * PERHITUNGAN UPAH LEMBUR karyawan berupah harian (Casual & Daily Worker): Lembur DW, juga Lembur Reguler di Daftar Upah.
+ * Semua angka dari Pengaturan Lembur:
  *
  *   Rp/hari     = Gaji Pokok ÷ HKE
  *   target      = hari DW × Rp/hari, dibulatkan ke rupiah
  *   tarif/jam   = round(Gaji Pokok ÷ pembagi upah sejam)
  *   per TANGGAL (jam semua baris DW tanggal itu dijumlahkan dulu):
- *     jam dibayar = min(jam, 1) × pengali jam pertama + max(jam − 1, 0) × pengali jam berikutnya
+ *     jam dibayar = jam × pengali jam pertama (SEMUA jam; pengali jam berikutnya hanya untuk Tetap & PKWT)
  *     upah        = tarif × jam dibayar, dibulatkan ke kelipatan pembulatan
  *   selisih     = upah lembur DW − target
  *   status      skema_belum_diatur · belum_ada (hari DW > 0, belum ada lembur DW) ·
- *               sesuai (|selisih| ≤ round(tarif × pengali jam berikutnya × kelipatan menit / 60)) · kurang · lebih
+ *               sesuai (|selisih| ≤ round(tarif × pengali jam pertama × kelipatan menit / 60)) · kurang · lebih
  */
 class DwPay
 {
@@ -49,9 +51,7 @@ class DwPay
             return 0;
         }
 
-        $hours = $minutes / 60;
-        $paidHours = min($hours, 1) * $this->settings->first_hour_multiplier
-            + max($hours - 1, 0) * $this->settings->next_hour_multiplier;
+        $paidHours = $this->settings->paidHours($minutes / 60, EmployeeCategory::Casual);
 
         return $this->roundToStep($this->hourlyRate($scheme) * $paidHours);
     }
@@ -86,10 +86,10 @@ class DwPay
         return (int) round($dwDays * $scheme->base_salary / $scheme->working_days);
     }
 
-    /** Selisih yang masih dianggap "sesuai": satu kelipatan waktu dengan pengali jam berikutnya. */
+    /** Selisih yang masih dianggap "sesuai": satu kelipatan waktu dengan pengali jam ke-2 dst. karyawan berupah harian. */
     public function tolerance(EmployeeWageScheme $scheme): int
     {
-        return (int) round($this->hourlyRate($scheme) * $this->settings->next_hour_multiplier * $this->settings->time_step_minutes / 60);
+        return (int) round($this->hourlyRate($scheme) * $this->settings->nextHourMultiplierFor(EmployeeCategory::Casual) * $this->settings->time_step_minutes / 60);
     }
 
     public function status(?EmployeeWageScheme $scheme, int $dwDays, int $entryCount, int $pay, int $target): string

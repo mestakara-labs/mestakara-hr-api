@@ -157,7 +157,7 @@ class DashboardTest extends TestCase
     {
         $net = $this->widget('payroll.kpi_net')['data'];
         $this->assertSame($this->payrollTotal('2026-10'), $net['value']);
-        $this->assertSame(2_547_600 + 1_500_000, $net['value']);
+        $this->assertSame(2_540_100 + 1_500_000, $net['value']);
         $this->assertSame($this->payrollTotal('2026-09'), $net['previous']);
 
         $this->assertSame($this->payrollTotal('2026-10'), $this->widget('summary.payroll')['data']['value']);
@@ -165,8 +165,8 @@ class DashboardTest extends TestCase
 
         $matrix = $this->widget('payroll.matrix')['data'];
         $this->assertSame(['Gunung Mas', 'Petugas Parkir', 'Tanpa Kelompok'], array_column($matrix['rows'], 'label'));
-        $this->assertSame([2_547_600, 1_500_000, 0], $matrix['row_totals']);
-        $this->assertSame(4_047_600, $matrix['total']);
+        $this->assertSame([2_540_100, 1_500_000, 0], $matrix['row_totals']);
+        $this->assertSame(4_040_100, $matrix['total']);
     }
 
     public function test_payroll_accumulates_months_and_compares_with_previous_range(): void
@@ -194,10 +194,10 @@ class DashboardTest extends TestCase
         $netBy = fn (string $filter) => array_sum(collect($this->widget('payroll.by_group', "{$period}&{$filter}")['data']['series'])->firstWhere('key', 'net')['values']);
         $people = fn (string $filter) => $this->widget('workforce.matrix', "{$period}&{$filter}")['data']['total'];
 
-        $this->assertSame(2_547_600, $netBy("filters[payroll_group][]={$this->mountain->id}"));
+        $this->assertSame(2_540_100, $netBy("filters[payroll_group][]={$this->mountain->id}"));
         $this->assertSame(1_500_000, $netBy('filters[employment_status][]=Karyawan Daily Worker'));
         $this->assertSame(1_500_000, $netBy('filters[division][]=tanpa'));
-        $this->assertSame(4_047_600, $netBy("filters[payroll_group][]={$this->mountain->id}&filters[payroll_group][]={$this->parking->id}"));   // "atau"
+        $this->assertSame(4_040_100, $netBy("filters[payroll_group][]={$this->mountain->id}&filters[payroll_group][]={$this->parking->id}"));   // "atau"
         $this->assertSame(0, $netBy("filters[payroll_group][]={$this->mountain->id}&filters[employment_status][]=Karyawan Daily Worker"));   // "dan"
 
         $this->assertSame(1, $people("filters[placement_object][]={$this->teaBridge->id}"));
@@ -223,7 +223,7 @@ class DashboardTest extends TestCase
         $byDivision = $this->widget('payroll.by_group', 'from=2026-10-01&to=2026-10-31&group_by=division')['data'];
 
         $this->assertSame(['Bidang Tanaman', 'Tanpa Bidang'], array_column($byDivision['categories'], 'label'));
-        $this->assertSame([2_547_600, 1_500_000], $byDivision['series'][0]['values']);
+        $this->assertSame([2_540_100, 1_500_000], $byDivision['series'][0]['values']);
     }
 
     // -------------------------------------------------------------------------

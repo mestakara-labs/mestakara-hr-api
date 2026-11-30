@@ -4,6 +4,7 @@ namespace Tests\Feature\Mobile;
 
 use App\Enums\AttendanceCode;
 use App\Enums\AttendanceSource;
+use App\Enums\EmploymentStatus;
 use App\Enums\OvertimeSource;
 use App\Models\AttendanceDay;
 use App\Models\Employee;
@@ -18,7 +19,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Approval Lembur (desain v2 Bagian C). Tarif: 2.375.000 ÷ 173 = 13.728/jam; 3 jam → 5,5 jam dibayar → 75.500.
+ * Approval Lembur (desain v2 Bagian C). Tarif: 2.375.000 ÷ 173 = 13.728/jam. Siti = Casual: semua jam × 1,5 → 3 jam = 4,5 jam dibayar = 61.800.
  */
 class OvertimeApprovalTest extends TestCase
 {
@@ -72,23 +73,45 @@ class OvertimeApprovalTest extends TestCase
             ->assertJsonPath('data.items.0.clock_out_at', '19:05')
             ->assertJsonPath('data.items.0.shift.end', '16:00')
             ->assertJsonPath('data.items.0.hourly_rate', 13728)
-            ->assertJsonPath('data.items.0.requested_cost', 75500)
+            ->assertJsonPath('data.items.0.requested_cost', 61800)
             ->assertJsonPath('data.items.0.employee.sub_unit.name', 'Kebun Kertamanah');
 
         $this->getJson("/api/v1/overtime-requests/{$request->id}")
             ->assertOk()
             ->assertJsonPath('data.calculation.requested.first_hour.amount', 20592)
-            ->assertJsonPath('data.calculation.requested.next_hours.amount', 54912)
-            ->assertJsonPath('data.calculation.requested.total', 75500)
+            ->assertJsonPath('data.calculation.requested.next_hours.amount', 41184)
+            ->assertJsonPath('data.calculation.requested.total', 61800)
             ->assertJsonPath('data.timeline.2.step', 'Verifikasi Superadmin');
 
-        // Pengali diubah → biaya ikut berubah (angka dari Pengaturan Lembur, tidak di-hardcode).
+        // Pengali diubah → biaya ikut berubah (angka dari Pengaturan Lembur, tidak di-hardcode). Casual: semua jam memakai
+        // pengali jam pertama, pengali jam berikutnya tidak berpengaruh.
         OvertimeSetting::current()->update(['next_hour_multiplier' => 3]);
-        $this->getJson("/api/v1/overtime-requests/{$request->id}")->assertJsonPath('data.requested_cost', 103000);
+        $this->getJson("/api/v1/overtime-requests/{$request->id}")->assertJsonPath('data.requested_cost', 61800);
+        OvertimeSetting::current()->update(['first_hour_multiplier' => 2]);
+        $this->getJson("/api/v1/overtime-requests/{$request->id}")->assertJsonPath('data.requested_cost', 82400);
 
         Sanctum::actingAs(User::factory()->subUnitAdmin($this->kertamanah)->create());
         $this->getJson('/api/v1/overtime-requests')->assertForbidden();
         $this->postJson("/api/v1/overtime-requests/{$request->id}/approve", ['start' => '16:00', 'end' => '18:00', 'adjustment_reason' => 'x'])->assertForbidden();
+    }
+
+    public function test_permanent_and_pkwt_pay_first_hour_times_first_multiplier_and_next_hours_times_next_multiplier(): void
+    {
+        foreach ([EmploymentStatus::Permanent, EmploymentStatus::Contract] as $status) {
+            $employee = $this->employeeWithAssignment($this->kertamanah, $status->value, assignment: ['start_date' => '2026-01-01']);
+            EmployeeWageScheme::query()->create([
+                'employee_id' => $employee->id, 'wage_type' => 'Bulanan', 'base_salary' => 2_375_000, 'working_days' => 25, 'effective_date' => '2026-01-01',
+            ]);
+            $request = $this->overtime(['employee_id' => $employee->id]);
+            Sanctum::actingAs(User::factory()->create());
+
+            // 3 jam: 1 × 1,5 + 2 × 2 = 5,5 jam dibayar × 13.728 = 75.500.
+            $this->getJson("/api/v1/overtime-requests/{$request->id}")
+                ->assertOk()
+                ->assertJsonPath('data.calculation.requested.first_hour', ['hours' => 1, 'multiplier' => 1.5, 'amount' => 20592])
+                ->assertJsonPath('data.calculation.requested.next_hours', ['hours' => 2, 'multiplier' => 2, 'amount' => 54912])
+                ->assertJsonPath('data.calculation.requested.total', 75500);
+        }
     }
 
     public function test_calculate_and_adjusted_approval_creates_overtime_entry_with_approved_hours(): void
@@ -100,8 +123,8 @@ class OvertimeApprovalTest extends TestCase
         $this->postJson("/api/v1/overtime-requests/{$request->id}/calculate", ['start' => '16:00', 'end' => '18:45'])
             ->assertOk()
             ->assertJsonPath('data.duration_minutes', 150)
-            ->assertJsonPath('data.cost', 61800)
-            ->assertJsonPath('data.cost_difference', -13700);
+            ->assertJsonPath('data.cost', 51500)
+            ->assertJsonPath('data.cost_difference', -10300);
         $this->postJson("/api/v1/overtime-requests/{$request->id}/calculate", ['start' => '16:00', 'end' => '19:30'])
             ->assertStatus(422)
             ->assertJsonPath('errors.end.0', 'Jam selesai melewati absen pulang (19:05)');
@@ -117,7 +140,7 @@ class OvertimeApprovalTest extends TestCase
             ->assertJsonPath('data.status', 'approved')
             ->assertJsonPath('data.is_adjusted', true)
             ->assertJsonPath('data.approved', ['start' => '16:00', 'end' => '18:30', 'duration_minutes' => 150])
-            ->assertJsonPath('data.approved_cost', 61800)
+            ->assertJsonPath('data.approved_cost', 51500)
             ->assertJsonPath('data.adjustment.adjusted_by.name', 'Rina');
 
         $entry = OvertimeEntry::query()->where('employee_id', $this->siti->id)->firstOrFail();
@@ -143,18 +166,18 @@ class OvertimeApprovalTest extends TestCase
 
         $this->postJson('/api/v1/overtime-requests/approve-bulk', ['ids' => [$first->id, $second->id, $third->id]])
             ->assertOk()
-            ->assertJsonPath('data.approved.0', ['id' => $first->id, 'cost' => 75500])
+            ->assertJsonPath('data.approved.0', ['id' => $first->id, 'cost' => 61800])
             ->assertJsonPath('data.totals.count', 2)
             ->assertJsonPath('data.totals.minutes', 240)
             ->assertJsonPath('data.failed.0.id', $third->id);
 
         $this->getJson('/api/v1/overtime-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
-            ->assertJsonPath('data.by_status.approved', ['count' => 2, 'minutes' => 240, 'estimated_cost' => 75500 + 20600])
+            ->assertJsonPath('data.by_status.approved', ['count' => 2, 'minutes' => 240, 'estimated_cost' => 61800 + 20600])
             ->assertJsonPath('data.by_status.rejected.estimated_cost', 0)
             ->assertJsonPath('data.by_status.pending_supervisor.count', 1)
             ->assertJsonPath('data.approved_cost_by.sub_unit.0.name', 'Kebun Kertamanah')
-            ->assertJsonPath('data.approved_cost_by.sub_unit.0.cost', 96100)
+            ->assertJsonPath('data.approved_cost_by.sub_unit.0.cost', 82400)
             ->assertJsonPath('data.approved_cost_by.employment_status.0.count', 2);
     }
 
@@ -186,7 +209,7 @@ class OvertimeApprovalTest extends TestCase
 
         $this->getJson('/api/v1/overtime-requests/summary?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
-            ->assertJsonPath('data.adjusted', ['count' => 1, 'minutes_diff' => -30, 'cost_diff' => -13700]);
+            ->assertJsonPath('data.adjusted', ['count' => 1, 'minutes_diff' => -30, 'cost_diff' => -10300]);
 
         $this->postJson('/api/v1/overtime-requests/reject-bulk', ['ids' => [$pending->id, $adjusted->id, 'tidak-ada'], 'reason_code' => 'not_needed', 'reason' => 'Tidak diperlukan'])
             ->assertOk()

@@ -2,6 +2,7 @@
 
 namespace App\Services\Attendance;
 
+use App\Enums\EmployeeCategory;
 use App\Models\Employee;
 use App\Models\OvertimeSetting;
 use Illuminate\Support\Carbon;
@@ -11,7 +12,8 @@ use Illuminate\Support\Carbon;
  * Pengaturan Lembur (tidak di-hardcode), sama dengan overtimePay() di front end dan DwPay:
  *
  *   tarif_dasar_per_jam = round(gaji_pokok ÷ hourly_divisor)         gaji pokok = skema upah aktif pada tanggal lembur
- *   jam_dibayar         = min(jam, 1) × first_hour_multiplier + max(jam − 1, 0) × next_hour_multiplier
+ *   jam_dibayar         = min(jam, 1) × first_hour_multiplier + max(jam − 1, 0) × pengali jam ke-2 dst.
+ *                         (Casual & Daily Worker: first_hour_multiplier untuk semua jam; Tetap & PKWT: next_hour_multiplier)
  *   biaya               = round_to(tarif × jam_dibayar, rounding)
  *   durasi disetujui    = dibulatkan ke BAWAH per time_step_minutes
  *
@@ -56,9 +58,9 @@ class OvertimeCost
         return (int) round($baseSalary / (float) $this->settings->hourly_divisor);
     }
 
-    public function cost(?int $baseSalary, int $minutes): ?int
+    public function cost(?int $baseSalary, int $minutes, ?EmployeeCategory $category): ?int
     {
-        return $this->calculation($baseSalary, $minutes)['total'];
+        return $this->calculation($baseSalary, $minutes, $category)['total'];
     }
 
     /**
@@ -66,14 +68,14 @@ class OvertimeCost
      *
      * @return array{base_salary: ?int, hourly_divisor: float, hourly_rate: ?int, first_hour: array{hours: float, multiplier: float, amount: ?int}, next_hours: array{hours: float, multiplier: float, amount: ?int}, total_before_rounding: ?int, total: ?int}
      */
-    public function calculation(?int $baseSalary, int $minutes): array
+    public function calculation(?int $baseSalary, int $minutes, ?EmployeeCategory $category): array
     {
         $rate = $this->hourlyRate($baseSalary);
         $hours = max($minutes, 0) / 60;
         $first = min($hours, 1);
         $next = max($hours - 1, 0);
         $firstMultiplier = (float) $this->settings->first_hour_multiplier;
-        $nextMultiplier = (float) $this->settings->next_hour_multiplier;
+        $nextMultiplier = $this->settings->nextHourMultiplierFor($category);
         $raw = $rate === null ? null : $rate * ($first * $firstMultiplier + $next * $nextMultiplier);
         $step = max((int) $this->settings->rounding, 1);
 

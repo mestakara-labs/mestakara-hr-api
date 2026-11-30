@@ -59,7 +59,7 @@ class PayrollExportTest extends TestCase
         $rekap = $spreadsheet->getSheetByName('REKAP');
         $this->assertSame('REKAPITULASI '.PayrollExportDocument::TITLE, $rekap->getCell('A3')->getValue());
         $this->assertSame(['No', 'URAIAN', 'Jumlah Karyawan', 'Gaji', 'Lembur', 'Tunjangan', 'Uang Makan', 'Jumlah', 'Potongan', 'Diterima'], $rekap->rangeToArray('A6:J6')[0]);
-        $this->assertSame([1, 'Gunung Mas', 1, 2_200_000, 52_600, 75_000, 220_000, 2_547_600, 0, 2_547_600], $rekap->rangeToArray('A7:J7', null, false, false)[0]);
+        $this->assertSame([1, 'Gunung Mas', 1, 2_200_000, 45_100, 75_000, 220_000, 2_540_100, 0, 2_540_100], $rekap->rangeToArray('A7:J7', null, false, false)[0]);
         $this->assertSame([2, 'Tanpa Kelompok', 1, 0, 0, 0, 0, 0, 0, 0], $rekap->rangeToArray('A8:J8', null, false, false)[0]);
         $this->assertSame(['JUMLAH', null, 2, 2_200_000], $rekap->rangeToArray('A9:D9', null, false, false)[0]);
         $this->assertSame('DRAF', $rekap->getCell('J2')->getValue());
@@ -86,7 +86,7 @@ class PayrollExportTest extends TestCase
         $this->assertSame('Kelompok Daftar Upah : Gunung Mas', $mountain->getCell('A3')->getValue());
         $this->assertSame('Sub Unit : Kebun Gunung Mas (Kode Afd 01)', $mountain->getCell('A4')->getValue());
         $this->assertSame(['HARI KERJA', 'HKE', 'Absen'], [$mountain->getCell('G6')->getValue(), $mountain->getCell('G7')->getValue(), $mountain->getCell('H7')->getValue()]);
-        $this->assertSame(['Ani', 2_200_000, 2_547_600], [$mountain->getCell('C9')->getValue(), $mountain->getCell('K9')->getValue(), $mountain->getCell('P9')->getValue()]);
+        $this->assertSame(['Ani', 2_200_000, 2_540_100], [$mountain->getCell('C9')->getValue(), $mountain->getCell('K9')->getValue(), $mountain->getCell('P9')->getValue()]);
         $this->assertSame([1, 'JUMLAH'], [$mountain->getCell('A10')->getValue(), $mountain->getCell('B10')->getValue()]);
         $this->assertSame(PayrollExportDocument::GRAND_TOTAL_LABEL, $mountain->getCell('A11')->getValue());
         $this->assertSame('Gunung Mas, 05 November 2026', $mountain->getCell('R13')->getValue());
@@ -147,17 +147,17 @@ class PayrollExportTest extends TestCase
         $rekap = $spreadsheet->getSheetByName('REKAP');
         $this->assertSame('REKAPITULASI PAYROLL '.PayrollExportDocument::TITLE, $rekap->getCell('A3')->getValue());
         $this->assertSame(['No', 'URAIAN', 'Jumlah Karyawan', 'Total Transfer', 'Tanpa Rekening'], $rekap->rangeToArray('A6:E6')[0]);
-        $this->assertSame([[1, 'Gunung Mas', 1, 2_547_600, 0], [2, 'Tanpa Kelompok', 1, 0, 1]], $rekap->rangeToArray('A7:E8', null, false, false));
-        $this->assertSame(['JUMLAH', null, 2, 2_547_600, 1], $rekap->rangeToArray('A9:E9', null, false, false)[0]);
+        $this->assertSame([[1, 'Gunung Mas', 1, 2_540_100, 0], [2, 'Tanpa Kelompok', 1, 0, 1]], $rekap->rangeToArray('A7:E8', null, false, false));
+        $this->assertSame(['JUMLAH', null, 2, 2_540_100, 1], $rekap->rangeToArray('A9:E9', null, false, false)[0]);
 
         $mountain = $spreadsheet->getSheetByName('Gunung Mas');
         $this->assertSame('PAYROLL '.PayrollExportDocument::TITLE, $mountain->getCell('A3')->getValue());
         $this->assertSame('Kelompok Daftar Upah : Gunung Mas', $mountain->getCell('A5')->getValue());
         $this->assertSame(['No', 'Nama', 'No. Reg', 'Bank', 'No. Rekening', 'Atas Nama', 'Jumlah Diterima'], $mountain->rangeToArray('A6:G6')[0]);
         $this->assertSame(PayrollExportDocument::OTHER_OBJECT, $mountain->getCell('A7')->getValue());   // judul objek penempatan
-        $this->assertSame([1, 'Ani', '7761', 'BRI', '367801009819535', 'DIANA ANDRIANI', 2_547_600], $mountain->rangeToArray('A8:G8', null, false, false)[0]);
-        $this->assertSame([1, 'JUMLAH', 2_547_600], [$mountain->getCell('A9')->getValue(), $mountain->getCell('B9')->getValue(), $mountain->getCell('G9')->getValue()]);
-        $this->assertSame(2_547_600, $this->totalOf($mountain, 'G'));
+        $this->assertSame([1, 'Ani', '7761', 'BRI', '367801009819535', 'DIANA ANDRIANI', 2_540_100], $mountain->rangeToArray('A8:G8', null, false, false)[0]);
+        $this->assertSame([1, 'JUMLAH', 2_540_100], [$mountain->getCell('A9')->getValue(), $mountain->getCell('B9')->getValue(), $mountain->getCell('G9')->getValue()]);
+        $this->assertSame(2_540_100, $this->totalOf($mountain, 'G'));
         $this->assertSame([true, Alignment::HORIZONTAL_LEFT], [$mountain->getStyle('F8')->getAlignment()->getWrapText(), $mountain->getStyle('F8')->getAlignment()->getHorizontal()]);
         $this->assertSame('Gunung Mas, 05 November 2026', $this->firstValueInRow($mountain, 12));   // tanda tangan kelompok
     }
@@ -177,7 +177,7 @@ class PayrollExportTest extends TestCase
             14 => [PayrollExportDocument::OTHER_OBJECT, null, null], 15 => [1, '8102', 'Dodi'], 16 => [1, 'JUMLAH', null],
             17 => [PayrollExportDocument::GRAND_TOTAL_LABEL, null, null],
         ], array_map('array_values', $mountain->rangeToArray('A8:C17', null, false, false, true)));
-        $this->assertSame([300_000, 2_547_600, 200_000, 3_047_600], [
+        $this->assertSame([300_000, 2_540_100, 200_000, 3_040_100], [
             $mountain->getCell('U10')->getValue(), $mountain->getCell('U13')->getValue(), $mountain->getCell('U16')->getValue(), $mountain->getCell('U17')->getValue(),
         ]);
         // Judul objek tebal & bergaris bawah; JUMLAH objek tebal berlatar abu-abu.
@@ -190,7 +190,7 @@ class PayrollExportTest extends TestCase
         $this->assertSame(['Bosscha Space', 'Euis', 'Tea Walk', 'Ani', PayrollExportDocument::OTHER_OBJECT, 'Dodi', PayrollExportDocument::GRAND_TOTAL_LABEL],
             [$payroll->getCell('A7')->getValue(), $payroll->getCell('B8')->getValue(), $payroll->getCell('A10')->getValue(), $payroll->getCell('B11')->getValue(),
                 $payroll->getCell('A13')->getValue(), $payroll->getCell('B14')->getValue(), $payroll->getCell('A16')->getValue()]);
-        $this->assertSame([300_000, 3_047_600], [$payroll->getCell('G9')->getValue(), $payroll->getCell('G16')->getValue()]);
+        $this->assertSame([300_000, 3_040_100], [$payroll->getCell('G9')->getValue(), $payroll->getCell('G16')->getValue()]);
 
         $pdf = $this->export("document=daftar_upah&employee_category=casual&format=pdf&group_keys={$this->mountain->id}")->assertOk();
         $this->assertStringStartsWith('%PDF', $this->content($pdf));
@@ -331,8 +331,8 @@ class PayrollExportTest extends TestCase
         $rekap = $spreadsheet->getSheetByName('REKAP');
         $this->assertSame('REKAPITULASI DAFTAR LEMBUR', $rekap->getCell('A3')->getValue());
         $this->assertSame(['No', 'URAIAN', 'Jumlah Karyawan', 'Total Jam', 'Jam Dibayar', 'Upah Lembur'], $rekap->rangeToArray('A6:F6')[0]);
-        $this->assertEquals([1, 'Gunung Mas', 1, 2, 3.5, 52_600], $rekap->rangeToArray('A7:F7', null, false, false)[0]);
-        $this->assertEquals(['JUMLAH', null, 1, 2, 3.5, 52_600], $rekap->rangeToArray('A8:F8', null, false, false)[0]);
+        $this->assertEquals([1, 'Gunung Mas', 1, 2, 3, 45_100], $rekap->rangeToArray('A7:F7', null, false, false)[0]);
+        $this->assertEquals(['JUMLAH', null, 1, 2, 3, 45_100], $rekap->rangeToArray('A8:F8', null, false, false)[0]);
 
         $sheet = $spreadsheet->getSheetByName('Gunung Mas');
         $this->assertSame('PTPN I (Persero) Regional 2', $sheet->getCell('A1')->getValue());   // disingkat supaya judul bisa tepat di tengah
@@ -359,9 +359,9 @@ class PayrollExportTest extends TestCase
         $this->assertSame([':', ':', ':', ':'], array_map(fn (int $row) => $sheet->getCell("E{$row}")->getValue(), [41, 42, 43, 44]));
         $this->assertSame(Alignment::HORIZONTAL_CENTER, $sheet->getStyle('E41')->getAlignment()->getHorizontal());
         $this->assertSame(['1', '1', '-', '-', '-'], $sheet->rangeToArray('F41:J41', null, true, true)[0]);
-        $this->assertSame(['Pengali', '1.5', '2', '2', '3', '4'], [$sheet->getCell('A42')->getValue(), ...$sheet->rangeToArray('F42:J42', null, true, true)[0]]);
-        $this->assertSame(['Total Jam', '1.5', '2', '-', '-', '-'], [$sheet->getCell('A43')->getValue(), ...$sheet->rangeToArray('F43:J43', null, true, true)[0]]);
-        $this->assertSame(['3,5 x Rp. 15.029', '= Rp. 52.600'], [$sheet->getCell('F44')->getValue(), $sheet->getCell('I44')->getValue()]);
+        $this->assertSame(['Pengali', '1.5', '1.5', '2', '3', '4'], [$sheet->getCell('A42')->getValue(), ...$sheet->rangeToArray('F42:J42', null, true, true)[0]]);
+        $this->assertSame(['Total Jam', '1.5', '1.5', '-', '-', '-'], [$sheet->getCell('A43')->getValue(), ...$sheet->rangeToArray('F43:J43', null, true, true)[0]]);
+        $this->assertSame(['3 x Rp. 15.029', '= Rp. 45.100'], [$sheet->getCell('F44')->getValue(), $sheet->getCell('I44')->getValue()]);
         $this->assertSame(['A44:D44', 'F44:H44', 'I44:J44'], array_values(array_filter($sheet->getMergeCells(), fn (string $range) => str_ends_with($range, '44') && ! str_starts_with($range, 'K'))));
         $this->assertSame(Border::BORDER_THIN, $sheet->getStyle('F44')->getBorders()->getBottom()->getBorderStyle());
         $this->assertSame('Gunung Mas, 05 November 2026', $sheet->getCell('K45')->getValue());
@@ -439,9 +439,9 @@ class PayrollExportTest extends TestCase
         $this->assertSame('REKAPITULASI DAFTAR LEMBUR', $rekap->getCell('A3')->getValue());
         $this->assertSame(['No', 'URAIAN', 'Jenis', 'Jumlah Karyawan', 'Total Jam', 'Jam Dibayar', 'Upah Lembur'], $rekap->rangeToArray('A6:G6')[0]);
         $this->assertEquals([
-            [1, 'Gunung Mas', 'Reguler', 1, 2, 3.5, $payroll['regular_overtime_pay']],
+            [1, 'Gunung Mas', 'Reguler', 1, 2, 3, $payroll['regular_overtime_pay']],
             [2, 'Gunung Mas', 'DW', 1, 2, 3, $payroll['dw_overtime_pay']],
-            ['JUMLAH', null, null, 1, 4, 6.5, $expectedPay],
+            ['JUMLAH', null, null, 1, 4, 6, $expectedPay],
         ], $rekap->rangeToArray('A7:G9', null, false, false));
 
         // Satu blok: 5 Okt dua baris (Reguler lalu DW), 6 Okt baris DW; kolom Jenis di O; upah = reguler + DW.
@@ -457,7 +457,7 @@ class PayrollExportTest extends TestCase
         // 31 tanggal + 1 baris tambahan (5 Okt Reguler & DW): Jumlah di baris 42, Jam yang Dibayar di baris 45.
         $this->assertSame(['Jumlah', '3', '1'], [$sheet->getCell('A42')->getValue(), ...$sheet->rangeToArray('F42:G42', null, true, true)[0]]);
         $this->assertSame('= Rp. '.number_format($expectedPay, 0, ',', '.'), $sheet->getCell('I45')->getValue());
-        $this->assertSame('6,5 x Rp. 15.029', $sheet->getCell('F45')->getValue());
+        $this->assertSame('6 x Rp. 15.029', $sheet->getCell('F45')->getValue());
 
         // PDF: REKAP satu baris per kelompok (tanpa Jenis) + satu halaman per karyawan.
         $pdf = $this->export('document=spkl_all&employee_category=casual&format=pdf')->assertOk();

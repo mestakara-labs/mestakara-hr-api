@@ -130,7 +130,7 @@ class OvertimeTemplateWorkbook
                 }
             }
             $this->setFormula($sheet, OvertimeLayout::letter('duration').$row, "=IF(OR({$start}{$row}=\"\",{$end}{$row}=\"\"),\"\",IFERROR(MOD({$end}{$row}-{$start}{$row},1),\"\"))");
-            $this->setFormula($sheet, OvertimeLayout::letter('total_pay').$row, $this->totalPayFormula($settings, $row, $data, $dataColumnCount));
+            $this->setFormula($sheet, OvertimeLayout::letter('total_pay').$row, $this->totalPayFormula($settings, $category, $row, $data, $dataColumnCount));
 
             $entry = $entries->get($row - OvertimeLayout::FIRST_DATA_ROW);
             if ($entry === null) {
@@ -252,15 +252,16 @@ class OvertimeTemplateWorkbook
      * Rumus Total Rupiah satu baris. Aturan lembur dihitung per TANGGAL (sama dengan Rekap & Daftar Upah):
      *
      *   jam tanggal  = jumlah durasi semua baris karyawan itu pada tanggal itu
-     *   upah tanggal = round_to(tarif × (min(jam, 1) × pengali jam pertama + max(jam − 1, 0) × pengali berikutnya), pembulatan)
+     *   upah tanggal = round_to(tarif × (min(jam, 1) × pengali jam pertama + max(jam − 1, 0) × pengali jam ke-2 dst.), pembulatan)
+     *                  pengali jam ke-2 dst.: Casual & Daily Worker = pengali jam pertama (semua jam 1,5); Tetap & PKWT = pengali berikutnya
      *   baris        = round(upah tanggal × menit baris ÷ menit tanggal)   (dibagi proporsional ke tiap baris)
      *
      * Kosong bila No. Registrasi / tanggal / durasi kosong, atau tarif tidak ada (skema belum diatur, Tetap & PKWT).
      */
-    private function totalPayFormula(OvertimeSetting $settings, int $row, string $data, int $rateColumnIndex): string
+    private function totalPayFormula(OvertimeSetting $settings, EmployeeCategory $category, int $row, string $data, int $rateColumnIndex): string
     {
         $first = rtrim(rtrim(number_format((float) $settings->first_hour_multiplier, 4, '.', ''), '0'), '.');
-        $next = rtrim(rtrim(number_format((float) $settings->next_hour_multiplier, 4, '.', ''), '0'), '.');
+        $next = rtrim(rtrim(number_format($settings->nextHourMultiplierFor($category), 4, '.', ''), '0'), '.');
         $step = max((int) $settings->rounding, 1);
         $key = OvertimeLayout::letter('registration_number');
         $date = OvertimeLayout::letter('date');

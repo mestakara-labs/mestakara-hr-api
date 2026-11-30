@@ -28,9 +28,11 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
  *                                     Bulanan = round(Gaji Pokok × hari aktif ÷ hari kalender)
  *                    upah DW          round(DW × Gaji Pokok ÷ HKE)
  *                    tarif/jam        round(Gaji Pokok ÷ pembagi upah sejam), sama dengan Lembur
- *                    jam lembur DW    upah DW ÷ tarif/jam, apa adanya (dibulatkan 2 angka di belakang koma)
+ *                    jam lembur DW    upah DW ÷ (tarif/jam × pengali jam pertama) — Casual dibayar pengali jam pertama
+ *                                     untuk semua jam (sama dengan DwPay); dibulatkan 2 angka di belakang koma
  *   Lembur         Gaji Pokok, tarif/jam (round(Gaji Pokok ÷ pembagi)), total jam, total uang lembur
- *                    upah per TANGGAL = tarif × (min(jam, 1) × pengali pertama + max(jam − 1, 0) × pengali berikutnya),
+ *                    upah per TANGGAL = tarif × (min(jam, 1) × pengali pertama + max(jam − 1, 0) × pengali jam ke-2 dst.),
+ *                    pengali jam ke-2 dst.: Casual & Daily Worker = pengali pertama (semua jam); Tetap & PKWT = pengali berikutnya;
  *                    dibulatkan ke kelipatan pembulatan (aturan sama dengan DwPay); jam per tanggal ada di kolom
  *                    tersembunyi di kanan, upahnya dijumlahkan dengan SUMPRODUCT
  *                    (min(jam,1) = jam − (jam>1)×(jam−1); max(jam−1,0) = (jam>1)×(jam−1))
@@ -97,7 +99,7 @@ class TemplateRecapSheet
             .$days.' hari.';
         if ($withDw) {
             $note .= ' Upah DW = DW × Gaji Pokok ÷ HKE. Tarif/jam = Gaji Pokok ÷ '.$settings->hourly_divisor
-                .'. Jam lembur DW dibutuhkan = Upah DW ÷ Tarif/jam.';
+                .'. Jam lembur DW dibutuhkan = Upah DW ÷ (Tarif/jam × '.str_replace('.', ',', self::number($settings->first_hour_multiplier)).').';
         }
         $sheet = self::createSheet($spreadsheet, 'REKAP DAFTAR HADIR — Periode: '.$period->label(),
             $note.' Angka ikut berubah saat sheet '.AttendanceListLayout::SHEET_TITLE.' diisi.', $columns);
@@ -134,7 +136,7 @@ class TemplateRecapSheet
                 ['dw_pay' => $dwPay, 'hourly' => $hourly, 'dw_hours' => $dwHours] = $letters;
                 self::formula($sheet, "{$dwPay}{$row}", "=IF(H{$row}=\"\",0,ROUND({$codeLetters['DW']}{$row}*H{$row}/I{$row},0))");
                 self::formula($sheet, "{$hourly}{$row}", "=IF(H{$row}=\"\",\"\",ROUND(H{$row}/{$settings->hourly_divisor},0))");
-                self::formula($sheet, "{$dwHours}{$row}", "=IF(OR({$hourly}{$row}=\"\",{$dwPay}{$row}=0),0,ROUND({$dwPay}{$row}/{$hourly}{$row},2))");
+                self::formula($sheet, "{$dwHours}{$row}", "=IF(OR({$hourly}{$row}=\"\",{$dwPay}{$row}=0),0,ROUND({$dwPay}{$row}/({$hourly}{$row}*".self::number($settings->first_hour_multiplier).'),2))');
             }
             self::formula($sheet, "{$noteLetter}{$row}", "=IF(H{$row}=\"\",\"Skema upah belum diatur\",IF(AND(K{$row}<>\"\",{$k}>K{$row}),\"K \"&{$k}&\" melebihi batas \"&K{$row}&\" hari\",\"\"))");
             $row++;
@@ -160,7 +162,7 @@ class TemplateRecapSheet
         $dateColumn = $data.'$'.OvertimeLayout::letter('date').':$'.OvertimeLayout::letter('date');
         $durationColumn = $data.'$'.OvertimeLayout::letter('duration').':$'.OvertimeLayout::letter('duration');
         $first = self::number($settings->first_hour_multiplier);
-        $next = self::number($settings->next_hour_multiplier);
+        $next = self::number($settings->nextHourMultiplierFor($category));
         $step = max((int) $settings->rounding, 1);
 
         $columns = [
@@ -178,8 +180,9 @@ class TemplateRecapSheet
         }
 
         $sheet = self::createSheet($spreadsheet, 'REKAP '.mb_strtoupper($dataSheetTitle).' — Periode: '.$period->label(),
-            'Tarif/jam = Gaji Pokok ÷ '.$settings->hourly_divisor.'. Upah per tanggal = tarif × (jam pertama × '.str_replace('.', ',', $first)
-            .' + jam berikutnya × '.str_replace('.', ',', $next).'), dibulatkan Rp'.number_format($step, 0, ',', '.')
+            'Tarif/jam = Gaji Pokok ÷ '.$settings->hourly_divisor.'. Upah per tanggal = '.($first === $next
+                ? 'tarif × jam × '.str_replace('.', ',', $first)
+                : 'tarif × (jam pertama × '.str_replace('.', ',', $first).' + jam berikutnya × '.str_replace('.', ',', $next).')').', dibulatkan Rp'.number_format($step, 0, ',', '.')
             .'. Angka ikut berubah saat sheet '.$dataSheetTitle.' diisi.',
             $columns);
 

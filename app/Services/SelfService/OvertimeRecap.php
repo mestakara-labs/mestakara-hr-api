@@ -513,7 +513,7 @@ class OvertimeRecap
      */
     private function calculation(OvertimeCost $cost, Employee $employee, array $row): ?array
     {
-        $calculation = $cost->calculation($cost->baseSalary($employee, $row['date']), $row['approved_minutes']);
+        $calculation = $cost->calculation($cost->baseSalary($employee, $row['date']), $row['approved_minutes'], EmployeeCategory::of($employee));
 
         return $calculation['total'] === $row['cost'] ? $calculation : null;
     }

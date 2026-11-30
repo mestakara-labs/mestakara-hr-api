@@ -4,6 +4,7 @@ namespace App\Services\SelfService;
 
 use App\Enums\AuditAction;
 use App\Enums\AuditEntity;
+use App\Enums\EmployeeCategory;
 use App\Enums\SelfServiceStatus;
 use App\Enums\SelfServiceType;
 use App\Models\AttendanceDay;
@@ -119,8 +120,8 @@ class OvertimeApprovalService
         $date = $request->start_date->toDateString();
         $requestedMinutes = OvertimeRules::minutes(self::time($request->start_time), self::time($request->end_time));
         $baseSalary = $cost->baseSalary($request->employee, $date);
-        $requestedCost = $request->requested_cost ?? $cost->cost($baseSalary, $requestedMinutes);
-        $approvedCost = $request->status === SelfServiceStatus::Approved ? ($request->approved_cost ?? $cost->cost($baseSalary, $this->approvedMinutes($request))) : null;
+        $requestedCost = $request->requested_cost ?? $cost->cost($baseSalary, $requestedMinutes, EmployeeCategory::of($request->employee));
+        $approvedCost = $request->status === SelfServiceStatus::Approved ? ($request->approved_cost ?? $cost->cost($baseSalary, $this->approvedMinutes($request), EmployeeCategory::of($request->employee))) : null;
         $schedule = Schedule::query()->with('shift')->where('employee_id', $request->employee_id)->whereDate('work_date', $date)->whereNotNull('shift_id')->first();
         $clockOut = AttendanceDay::query()->where('employee_id', $request->employee_id)->whereDate('date', $date)->value('clock_out_at');
         $pay = fn (?int $value) => $withPay ? $value : null;
@@ -170,7 +171,7 @@ class OvertimeApprovalService
         $cost = OvertimeCost::make();
         $item = $this->item($request, $withPay, $cost);
         $baseSalary = $cost->baseSalary($request->employee, $request->start_date);
-        $calculation = fn (int $minutes) => $withPay ? $cost->calculation($baseSalary, $minutes) : null;
+        $calculation = fn (int $minutes) => $withPay ? $cost->calculation($baseSalary, $minutes, EmployeeCategory::of($request->employee)) : null;
 
         return [
             ...$item,
@@ -202,12 +203,12 @@ class OvertimeApprovalService
         $cost = OvertimeCost::make();
         $minutes = $this->checkedMinutes($request, $start, $end, $cost);
         $baseSalary = $cost->baseSalary($request->employee, $request->start_date);
-        $requestedCost = $cost->cost($baseSalary, OvertimeRules::minutes(self::time($request->start_time), self::time($request->end_time)));
-        $approvedCost = $cost->cost($baseSalary, $minutes);
+        $requestedCost = $cost->cost($baseSalary, OvertimeRules::minutes(self::time($request->start_time), self::time($request->end_time)), EmployeeCategory::of($request->employee));
+        $approvedCost = $cost->cost($baseSalary, $minutes, EmployeeCategory::of($request->employee));
 
         return [
             'duration_minutes' => $minutes,
-            'calculation' => $withPay ? $cost->calculation($baseSalary, $minutes) : null,
+            'calculation' => $withPay ? $cost->calculation($baseSalary, $minutes, EmployeeCategory::of($request->employee)) : null,
             'cost' => $withPay ? $approvedCost : null,
             'cost_difference' => $withPay && $approvedCost !== null && $requestedCost !== null ? $approvedCost - $requestedCost : null,
         ];
@@ -245,8 +246,8 @@ class OvertimeApprovalService
             'approved_minutes' => $minutes,
             'approved_description' => $descriptionChanged ? $description : null,
             'hourly_rate' => $cost->hourlyRate($baseSalary),
-            'requested_cost' => $cost->cost($baseSalary, $requestedMinutes),
-            'approved_cost' => $cost->cost($baseSalary, $minutes),
+            'requested_cost' => $cost->cost($baseSalary, $requestedMinutes, EmployeeCategory::of($request->employee)),
+            'approved_cost' => $cost->cost($baseSalary, $minutes, EmployeeCategory::of($request->employee)),
             'adjustment_reason' => $adjusted ? $adjustmentReason : null,
             'adjusted_by' => $adjusted ? $user->id : null,
             'adjusted_at' => $adjusted ? now() : null,
@@ -303,7 +304,7 @@ class OvertimeApprovalService
             $amount = match (true) {
                 $request->status === SelfServiceStatus::Rejected => 0,
                 $isApproved && $request->approved_cost !== null => $request->approved_cost,
-                default => $cost->cost($cost->baseSalary($request->employee, $date), $minutes) ?? 0,
+                default => $cost->cost($cost->baseSalary($request->employee, $date), $minutes, EmployeeCategory::of($request->employee)) ?? 0,
             };
             $byStatus[$status]['count']++;
             $byStatus[$status]['minutes'] += $minutes;
@@ -315,7 +316,7 @@ class OvertimeApprovalService
                 $adjusted['count']++;
                 $adjusted['minutes_diff'] += $minutes - $requestedMinutes;
                 if ($withPay) {
-                    $requestedCost = $request->requested_cost ?? $cost->cost($cost->baseSalary($request->employee, $date), $requestedMinutes) ?? 0;
+                    $requestedCost = $request->requested_cost ?? $cost->cost($cost->baseSalary($request->employee, $date), $requestedMinutes, EmployeeCategory::of($request->employee)) ?? 0;
                     $adjusted['cost_diff'] += $amount - $requestedCost;
                 }
             }

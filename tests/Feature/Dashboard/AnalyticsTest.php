@@ -33,13 +33,13 @@ class AnalyticsTest extends TestCase
         $this->assertSame('rows', $data['type']);
         $this->assertSame('rupiah', $data['unit']);
         $this->assertSame([
-            ['key' => $this->mountain->id, 'label' => 'Gunung Mas', 'value' => 2_547_600, 'share' => 62.9],
+            ['key' => $this->mountain->id, 'label' => 'Gunung Mas', 'value' => 2_540_100, 'share' => 62.9],
             ['key' => $this->parking->id, 'label' => 'Petugas Parkir', 'value' => 1_500_000, 'share' => 37.1],
             ['key' => 'tanpa', 'label' => 'Tanpa Kelompok', 'value' => 0, 'share' => 0],
         ], $data['rows']);
         $this->assertSame([
             'total' => $this->payrollTotal('2026-10'),
-            'average' => 1_349_200,
+            'average' => 1_346_700,
             'count' => 3,
             'previous' => $this->payrollTotal('2026-09'),
         ], $data['summary']);

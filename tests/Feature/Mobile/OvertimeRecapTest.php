@@ -12,7 +12,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Rekap Lembur (desain v2 Bagian D): hanya lembur disetujui. Tarif 13.728/jam; 3 jam = 75.500, 1 jam = 20.600.
+ * Rekap Lembur (desain v2 Bagian D): hanya lembur disetujui. Tarif 13.728/jam; 3 jam = 61.800 (Casual: semua jam × 1,5), 1 jam = 20.600.
  */
 class OvertimeRecapTest extends TestCase
 {
@@ -70,12 +70,12 @@ class OvertimeRecapTest extends TestCase
         $this->getJson('/api/v1/overtime-recap?date_from=2026-11-01&date_to=2026-11-30')
             ->assertOk()
             ->assertJsonPath('data.meta.total', 2)
-            ->assertJsonPath('data.meta.totals', ['overtime_count' => 3, 'requested_minutes' => 360, 'approved_minutes' => 300, 'total_cost' => 75500 + 20600 + 20600])
+            ->assertJsonPath('data.meta.totals', ['overtime_count' => 3, 'requested_minutes' => 360, 'approved_minutes' => 300, 'total_cost' => 61800 + 20600 + 20600])
             ->assertJsonPath('data.items.0.employee.name', 'Siti')
             ->assertJsonPath('data.items.0.overtime_dates', ['2026-11-03', '2026-11-10'])
             ->assertJsonPath('data.items.0.difference_minutes', -60)
             ->assertJsonPath('data.items.0.hourly_rate', 13728)
-            ->assertJsonPath('data.items.0.total_cost', 96100)
+            ->assertJsonPath('data.items.0.total_cost', 82400)
             ->assertJsonPath('data.items.0.payroll_status', 'included')
             ->assertJsonPath('data.items.0.payroll_period', '2026-11');
         $range = 'date_from=2026-11-01&date_to=2026-11-30';
@@ -95,7 +95,7 @@ class OvertimeRecapTest extends TestCase
             ->assertJsonPath('data.overtime_count', 3)
             ->assertJsonPath('data.employees', ['active_total' => 2, 'once' => 1, 'twice' => 1, 'three_plus' => 0, 'longest_minutes' => 180])
             ->assertJsonPath('data.cost_by_employment_status.0.name', $this->siti->employment_status)
-            ->assertJsonPath('data.cost_by_employment_status.0.cost', 116700)
+            ->assertJsonPath('data.cost_by_employment_status.0.cost', 103000)
             ->assertJsonPath('data.cost_by_employment_status.0.count', 3)
             ->assertJsonPath('data.previous_period.date_from', '2026-10-01')
             ->assertJsonPath('data.previous_period.date_to', '2026-10-30')
@@ -110,7 +110,7 @@ class OvertimeRecapTest extends TestCase
             ->assertJsonPath('data.items.1.is_adjusted', true)
             ->assertJsonPath('data.items.1.calculation.total', 20600)
             ->assertJsonPath('data.pending', ['count' => 1, 'minutes' => 60])
-            ->assertJsonPath('data.summary', ['overtime_count' => 2, 'requested_minutes' => 300, 'approved_minutes' => 240, 'total_cost' => 96100, 'requested_count' => 4])
+            ->assertJsonPath('data.summary', ['overtime_count' => 2, 'requested_minutes' => 300, 'approved_minutes' => 240, 'total_cost' => 82400, 'requested_count' => 4])
             ->assertJsonPath('data.items.0.shift', null)
             ->assertJsonPath('data.items.0.clock_out_at', null)
             ->assertJsonPath('data.items.0.supervisor', null);

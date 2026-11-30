@@ -54,7 +54,8 @@ class TemplateRecapTest extends TestCase
         // Jam lembur DW dibutuhkan = Upah DW ÷ Tarif/jam = 300.000 ÷ 15.029 = 19,96 (2 angka di belakang koma).
         $pay = DwPay::make();
         $scheme = $this->ani->wageSchemes()->first();
-        $this->assertSame([$pay->hourlyRate($scheme), 19.96], $this->values($recap, $ani, ['V', 'W']));
+        // Jam lembur DW dibutuhkan = 300.000 ÷ (15.029 × 1,5): Casual dibayar 1,5 untuk semua jam.
+        $this->assertSame([$pay->hourlyRate($scheme), 13.31], $this->values($recap, $ani, ['V', 'W']));
 
         // Jumlah K yang melebihi batas hari berwarna merah (conditional formatting kolom K rekap).
         $condition = $recap->getConditionalStyles('M5:M6')[0];   // Casual: Ani & Cici
@@ -89,7 +90,7 @@ class TemplateRecapTest extends TestCase
             array_map(fn (string $column) => $recap->getCell("{$column}4")->getValue(), ['B', 'C', 'F', 'G', 'H', 'I']),
         );
 
-        // Lembur tersimpan: Ani 05/10 17:00–19:00 (2 jam) = Rp52.600 di Daftar Upah.
+        // Lembur tersimpan: Ani 05/10 17:00–19:00 (2 jam) = Rp45.100 di Daftar Upah.
         $ani = $this->recapRow($recap, 'B', '7761');
         $this->assertSame([2_600_000, 15_029, 2], $this->values($recap, $ani, ['F', 'G', 'H']));
         $this->assertSame($this->payrollRows()['Ani']['regular_overtime_pay'], $this->value($recap, "I{$ani}"));

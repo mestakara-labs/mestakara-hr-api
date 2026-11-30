@@ -2,6 +2,7 @@
 
 namespace App\Services\Payroll;
 
+use App\Enums\EmployeeCategory;
 use App\Enums\PayrollDocument;
 use App\Enums\PayrollGroupBy;
 use App\Enums\SignatureDocument;
@@ -28,6 +29,8 @@ use Illuminate\Support\Carbon;
  *   "Jumlah Jam yang Dibayar : | X x Rp. <tarif> | = Rp. <upah>"
  *   Jam bernilai 0 ditulis "-".
  *
+ * Pengali "Setelah Jam Pertama" mengikuti kategori karyawan (OvertimeSetting::nextHourMultiplierFor): Casual & Daily Worker
+ * = pengali jam pertama (1,5 untuk semua jam), kolomnya tetap ditampilkan.
  * Upah = upah lembur jenis itu di daftar upah (spkl_all: reguler + DW), jadi bisa sedikit berbeda dari X × tarif.
  * Tanpa employee_ids: hanya karyawan yang punya lembur jenis itu (spkl_all: reguler ATAU DW).
  * REKAP Excel spkl_all: setiap kelompok dipecah jadi baris Reguler & DW (jenis tanpa lembur dilewati); JUMLAH karyawan
@@ -227,12 +230,13 @@ class SpklDocument
             }
         }
 
+        $nextMultiplier = $settings->nextHourMultiplierFor(EmployeeCategory::fromEmploymentStatus($row['employment_status']));
         $products = [
             'first' => $totals['first'] * $settings->first_hour_multiplier,
-            'next' => $totals['next'] * $settings->next_hour_multiplier,
+            'next' => $totals['next'] * $nextMultiplier,
             ...$holidayZeros,
         ];
-        $paidHours = fn (float $first, float $next) => $first * $settings->first_hour_multiplier + $next * $settings->next_hour_multiplier;
+        $paidHours = fn (float $first, float $next) => $first * $settings->first_hour_multiplier + $next * $nextMultiplier;
 
         $typeTotals = [];
         foreach ($byType as $type => $sums) {
@@ -252,7 +256,7 @@ class SpklDocument
             'hourly_rate' => (int) round($row['base_salary'] / max($settings->hourly_divisor, 1)),
             'days' => $days,
             'totals' => $totals,
-            'multipliers' => ['first' => $settings->first_hour_multiplier, 'next' => $settings->next_hour_multiplier, ...self::HOLIDAY_MULTIPLIERS],
+            'multipliers' => ['first' => $settings->first_hour_multiplier, 'next' => $nextMultiplier, ...self::HOLIDAY_MULTIPLIERS],
             'products' => $products,
             'total_hours' => array_sum(array_column($typeTotals, 'total_hours')),
             'paid_hours' => $products['first'] + $products['next'],

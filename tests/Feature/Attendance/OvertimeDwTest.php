@@ -22,7 +22,8 @@ use Tests\TestCase;
  * sumber dengan unggahan Excel. Hari ini 20 Oktober 2026; periode Oktober 2026 (1 Okt = Kamis).
  *
  * Skema uji: Gaji Pokok 2.600.000, HKE 26 -> Rp/hari 100.000; tarif/jam = round(2.600.000 / 173) = 15.029.
- * Upah per tanggal: 1 jam = 22.500 · 1,5 jam = 37.600 · 2 jam = 52.600 · 4 jam = 112.700; toleransi "sesuai" (kelipatan 15 menit) = 7.515.
+ * Casual: SEMUA jam × 1,5. Upah per tanggal: ½ jam = 11.300 · 1 jam = 22.500 · 2 jam = 45.100 · 4 jam = 90.200;
+ * toleransi "sesuai" (kelipatan 15 menit × 1,5) = 5.636.
  */
 class OvertimeDwTest extends TestCase
 {
@@ -47,9 +48,9 @@ class OvertimeDwTest extends TestCase
     public function test_targets_compute_dw_days_target_pay_difference_status_and_sources(): void
     {
         $this->codes($this->ani, ['2026-10-01' => 'DW', '2026-10-02' => 'DW', '2026-10-05' => 'DW', '2026-10-06' => 'K']);
-        $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:00', 'dw', 'manual');        // 2 jam = 52.600
+        $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:00', 'dw', 'manual');        // 2 jam = 45.100
         $this->storeOvertime($this->ani, '2026-10-07', '17:00', '18:00', 'dw', 'import_excel');  // 1 jam = 22.500
-        $this->storeOvertime($this->ani, '2026-10-07', '20:00', '21:00', 'dw', 'import_excel');  // tanggal sama: 2 jam -> 52.600
+        $this->storeOvertime($this->ani, '2026-10-07', '20:00', '21:00', 'dw', 'import_excel');  // tanggal sama: 2 jam -> 45.100
 
         $noScheme = $this->casual('Budi', '7530');
         $this->codes($noScheme, ['2026-10-01' => 'DW']);
@@ -59,11 +60,13 @@ class OvertimeDwTest extends TestCase
         $match = $this->casual('Dodi', '8002');
         $this->scheme($match);
         $this->codes($match, ['2026-10-01' => 'DW']);
-        $this->storeOvertime($match, '2026-10-02', '17:00', '20:45', 'dw', 'manual');            // 3¾ jam = 105.200
+        $this->storeOvertime($match, '2026-10-02', '17:00', '21:00', 'dw', 'manual');            // 4 jam = 90.200
+        $this->storeOvertime($match, '2026-10-03', '17:00', '17:30', 'dw', 'manual');            // ½ jam = 11.300 -> 101.500
         $over = $this->casual('Fifi', '8004');
         $this->scheme($over);
         $this->codes($over, ['2026-10-01' => 'DW']);
-        $this->storeOvertime($over, '2026-10-02', '17:00', '21:00', 'dw', 'manual');             // 4 jam = 112.700
+        $this->storeOvertime($over, '2026-10-02', '17:00', '21:00', 'dw', 'manual');             // 4 jam = 90.200
+        $this->storeOvertime($over, '2026-10-03', '17:00', '18:00', 'dw', 'manual');             // 1 jam = 22.500 -> 112.700
         $this->casual('Euis', '8003');                                                           // tanpa DW: tidak tampil
 
         $rows = collect($this->getJson('/api/v1/overtime-dw/targets?period=2026-10')->assertOk()->json('data'))->keyBy('name');
@@ -72,14 +75,14 @@ class OvertimeDwTest extends TestCase
         $ani = $rows['Ani'];
         $this->assertSame([
             'wage_type' => 'Harian', 'dw_days' => 3, 'daily_rate' => 100_000, 'target_amount' => 300_000,
-            'dw_entries' => 3, 'dw_minutes' => 240, 'dw_pay' => 105_200, 'difference' => -194_800, 'status' => 'kurang',
+            'dw_entries' => 3, 'dw_minutes' => 240, 'dw_pay' => 90_200, 'difference' => -209_800, 'status' => 'kurang',
             'sources' => ['import_excel' => 2, 'rekomendasi_sistem' => 0, 'manual' => 1, 'mobile' => 0],
         ], array_intersect_key($ani, array_flip(['wage_type', 'dw_days', 'daily_rate', 'target_amount', 'dw_entries', 'dw_minutes', 'dw_pay', 'difference', 'status', 'sources'])));
         $this->assertSame('skema_belum_diatur', $rows['Budi']['status']);
         $this->assertNull($rows['Budi']['daily_rate']);
         $this->assertSame('belum_ada', $rows['Cici']['status']);
-        // Toleransi "sesuai" = satu kelipatan 15 menit × pengali 2 = 7.515.
-        $this->assertSame(['dw_pay' => 105_200, 'difference' => 5_200, 'status' => 'sesuai'],
+        // Toleransi "sesuai" = satu kelipatan 15 menit × pengali 1,5 = 5.636.
+        $this->assertSame(['dw_pay' => 101_500, 'difference' => 1_500, 'status' => 'sesuai'],
             array_intersect_key($rows['Dodi'], array_flip(['dw_pay', 'difference', 'status'])));
         $this->assertSame(['dw_pay' => 112_700, 'difference' => 12_700, 'status' => 'lebih'],
             array_intersect_key($rows['Fifi'], array_flip(['dw_pay', 'difference', 'status'])));
@@ -94,23 +97,23 @@ class OvertimeDwTest extends TestCase
         $this->codesForRange($this->ani, 1, 31, 'K');
         $this->codes($this->ani, ['2026-10-01' => 'DW', '2026-10-08' => 'DW', '2026-10-15' => 'DW', '2026-10-22' => 'DW', '2026-10-29' => 'DW', '2026-10-04' => 'L']);
         $this->storeOvertime($this->ani, '2026-10-02', '17:00', '18:00');                         // reguler: tanggal tidak dipakai
-        $this->storeOvertime($this->ani, '2026-10-03', '17:00', '19:00', 'dw', 'manual');         // dipertahankan, 52.600
+        $this->storeOvertime($this->ani, '2026-10-03', '17:00', '19:15', 'dw', 'manual');         // dipertahankan, 2¼ jam = 50.700
         $this->storeOvertime($this->ani, '2026-10-05', '17:00', '18:00', 'dw', 'import_excel');   // akan diganti
 
         foreach (range(1, 5) as $attempt) {   // acak: ulangi beberapa kali
             $row = $this->previewRow();
 
             $this->assertNull($row['skipped_reason']);
-            $this->assertSame(['dw_days' => 5, 'daily_rate' => 100_000, 'target_amount' => 500_000, 'kept_entries' => 1, 'kept_pay' => 52_600, 'replaces_entries' => 1],
+            $this->assertSame(['dw_days' => 5, 'daily_rate' => 100_000, 'target_amount' => 500_000, 'kept_entries' => 1, 'kept_pay' => 50_700, 'replaces_entries' => 1],
                 array_intersect_key($row, array_flip(['dw_days', 'daily_rate', 'target_amount', 'kept_entries', 'kept_pay', 'replaces_entries'])));
             $this->assertSame('sesuai', $row['status'], "percobaan {$attempt}: selisih {$row['difference']}");
             $this->assertSame($row['result_pay'] - 500_000, $row['difference']);
-            $this->assertSame(52_600 + array_sum(array_column($row['entries'], 'pay')), $row['result_pay']);
+            $this->assertSame(50_700 + array_sum(array_column($row['entries'], 'pay')), $row['result_pay']);
 
-            // Kurang 447.400: cukup di 4 tanggal DW yang diisi penuh 4 jam (4 × 112.700 = 450.800; dikurangi 15 menit
+            // Kurang 449.300: cukup di 5 tanggal DW yang diisi penuh 4 jam × 1,5 (5 × 90.200 = 451.000; dikurangi 15 menit
             // malah lebih jauh dari target), tanggal K tidak dipakai.
             $this->assertEmpty(array_diff(array_column($row['entries'], 'date'), ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22', '2026-10-29']));
-            $this->assertSame([240, 240, 240, 240], array_column($row['entries'], 'duration_minutes'));
+            $this->assertSame([240, 240, 240, 240, 240], array_column($row['entries'], 'duration_minutes'));
 
             foreach ($row['entries'] as $entry) {
                 $this->assertNotContains($entry['date'], ['2026-10-02', '2026-10-03', '2026-10-04']);
@@ -151,7 +154,8 @@ class OvertimeDwTest extends TestCase
     public function test_preview_kept_enough_and_skipped_employees(): void
     {
         $this->codes($this->ani, ['2026-10-01' => 'DW', '2026-10-02' => 'K']);
-        $this->storeOvertime($this->ani, '2026-10-02', '17:00', '20:45', 'dw', 'mobile');   // 3¾ jam = 105.200 ≥ target 100.000
+        $this->storeOvertime($this->ani, '2026-10-02', '17:00', '21:00', 'dw', 'mobile');   // 4 jam = 90.200
+        $this->storeOvertime($this->ani, '2026-10-03', '17:00', '17:30', 'dw', 'mobile');   // ½ jam = 11.300 -> 101.500 ≥ target 100.000
         $noScheme = $this->casual('Budi', '7530');
         $this->codes($noScheme, ['2026-10-01' => 'DW']);
         $noDays = $this->casual('Cici', '8001');
@@ -164,7 +168,7 @@ class OvertimeDwTest extends TestCase
 
         $this->assertSame([], $rows['Ani']['entries']);
         $this->assertSame([DwRecommender::NOTE_KEPT_ENOUGH], $rows['Ani']['notes']);
-        $this->assertSame(['kept_pay' => 105_200, 'result_pay' => 105_200, 'status' => 'sesuai'], array_intersect_key($rows['Ani'], array_flip(['kept_pay', 'result_pay', 'status'])));
+        $this->assertSame(['kept_pay' => 101_500, 'result_pay' => 101_500, 'status' => 'sesuai'], array_intersect_key($rows['Ani'], array_flip(['kept_pay', 'result_pay', 'status'])));
         $this->assertSame('Skema upah belum diatur', $rows['Budi']['skipped_reason']);
         $this->assertSame('Tidak ada hari DW di daftar hadir', $rows['Cici']['skipped_reason']);
         $response->assertJsonPath('data.summary.employees', 1)->assertJsonPath('data.summary.skipped', 2);

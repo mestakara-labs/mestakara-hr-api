@@ -2,8 +2,8 @@
 
 namespace Database\Factories;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\FingerprintConversionStatus;
+use App\Enums\FingerprintEmployeeGroup;
 use App\Models\FingerprintConversion;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -18,7 +18,7 @@ class FingerprintConversionFactory extends Factory
     {
         return [
             'period' => '2026-10',
-            'employee_category' => EmployeeCategory::Casual,
+            'employee_category' => FingerprintEmployeeGroup::Casual,
             'sub_unit_id' => null,
             'status' => FingerprintConversionStatus::Draft,
             'file_name' => 'Daftar Catatan '.fake()->numerify('###').'.xlsx',

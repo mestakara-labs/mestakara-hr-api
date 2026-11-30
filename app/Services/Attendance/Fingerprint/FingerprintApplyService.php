@@ -25,8 +25,9 @@ use Illuminate\Validation\ValidationException;
  *
  * Terapkan (hanya draf): hasil FingerprintPreview ditulis lewat AttendanceDayService::writeMany (sumber finger_print,
  * setara import_excel; mobile / atasan / manual tidak ditimpa). Isi setiap hari SEBELUM ditulis disimpan di
- * fingerprint_conversion_days. Konversi lain yang masih diterapkan untuk periode + kategori + sub unit yang sama
- * menjadi "digantikan". Periode upah dikunci -> 422 period_locked sebelum ada yang ditulis.
+ * fingerprint_conversion_days. Konversi lain yang masih diterapkan untuk periode + sub unit yang sama dan kelompoknya
+ * DICAKUP konversi ini (Semua mencakup Semua / Casual / Daily Worker; Casual hanya Casual; Daily Worker hanya Daily
+ * Worker) menjadi "digantikan". Periode upah dikunci -> 422 period_locked sebelum ada yang ditulis.
  *
  * Batalkan (hanya yang diterapkan): hari yang MASIH berasal dari konversi ini dipulihkan ke isi sebelumnya; hari yang
  * sudah diubah sumber lain dilewati. Konversi kembali draf; konversi yang tadinya digantikan kembali diterapkan.
@@ -86,12 +87,13 @@ class FingerprintApplyService
             $superseded = FingerprintConversion::query()
                 ->where('id', '!=', $conversion->id)
                 ->where('period', $conversion->period)
-                ->where('employee_category', $conversion->employee_category)
+                ->whereIn('employee_category', $conversion->employee_category->covered())
                 ->where('status', FingerprintConversionStatus::Applied)
                 ->where(fn ($query) => $conversion->sub_unit_id === null
                     ? $query->whereNull('sub_unit_id')
                     : $query->where('sub_unit_id', $conversion->sub_unit_id))
-                ->latest('applied_at')
+                ->orderByDesc('applied_at')
+                ->orderByDesc('id')
                 ->get();
             foreach ($superseded as $old) {
                 $old->update(['status' => FingerprintConversionStatus::Superseded, 'superseded_by_id' => $conversion->id]);
@@ -111,6 +113,7 @@ class FingerprintApplyService
                 'unknown_id_count' => $match->summary['unknown_count'],
                 'without_data_count' => $match->summary['without_fingerprint']['without_data'],
                 'superseded' => ($first = $superseded->first()) === null ? null : ['id' => $first->id, 'file_name' => $first->file_name],
+                'superseded_conversions' => $superseded->map(fn (FingerprintConversion $old) => ['id' => $old->id, 'file_name' => $old->file_name])->values()->all(),
                 'applied_at' => $now->toIso8601String(),
                 'applied_by' => $user === null ? null : ['id' => $user->id, 'name' => $user->name],
             ];
@@ -136,7 +139,9 @@ class FingerprintApplyService
     }
 
     /**
-     * @return array{restored_days: int, skipped_days: int, reactivated: array{id: string, file_name: string}|null}
+     * reactivated = yang terakhir digantikan (kompatibel); reactivated_conversions = semua yang aktif kembali.
+     *
+     * @return array{restored_days: int, skipped_days: int, reactivated: array{id: string, file_name: string}|null, reactivated_conversions: list<array{id: string, file_name: string}>}
      */
     public function cancel(FingerprintConversion $conversion): array
     {
@@ -178,12 +183,16 @@ class FingerprintApplyService
                 app(DashboardCache::class)->touchMonth($month);
             }
 
+            // Semua yang digantikan konversi ini aktif kembali (kelompok "all" bisa menggantikan Casual DAN Daily Worker).
             $reactivated = FingerprintConversion::query()
                 ->where('superseded_by_id', $conversion->id)
                 ->where('status', FingerprintConversionStatus::Superseded)
-                ->latest('applied_at')
-                ->first();
-            $reactivated?->update(['status' => FingerprintConversionStatus::Applied, 'superseded_by_id' => null]);
+                ->orderByDesc('applied_at')
+                ->orderByDesc('id')
+                ->get();
+            foreach ($reactivated as $old) {
+                $old->update(['status' => FingerprintConversionStatus::Applied, 'superseded_by_id' => null]);
+            }
 
             $conversion->update([
                 'status' => FingerprintConversionStatus::Draft,
@@ -201,7 +210,8 @@ class FingerprintApplyService
             return [
                 'restored_days' => $restored,
                 'skipped_days' => $skipped,
-                'reactivated' => $reactivated === null ? null : ['id' => $reactivated->id, 'file_name' => $reactivated->file_name],
+                'reactivated' => ($first = $reactivated->first()) === null ? null : ['id' => $first->id, 'file_name' => $first->file_name],
+                'reactivated_conversions' => $reactivated->map(fn (FingerprintConversion $old) => ['id' => $old->id, 'file_name' => $old->file_name])->values()->all(),
             ];
         });
     }

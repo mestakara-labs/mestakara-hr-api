@@ -110,14 +110,14 @@ class FingerprintMatcher
     }
 
     /**
-     * Karyawan kategori konversi yang aktif minimal sehari di periode & terlihat akun login. Konversi dengan sub unit:
+     * Karyawan kelompok konversi (Casual / Daily Worker / keduanya) yang aktif minimal sehari di periode & terlihat akun login. Konversi dengan sub unit:
      * hanya karyawan yang penempatannya di sub unit itu (Superadmin); Admin Sub Unit cukup dibatasi karyawan dikelola.
      *
      * @return Collection<string, PeriodEmployee>
      */
     public function inScope(FingerprintConversion $conversion, AttendancePeriod $period): Collection
     {
-        $employees = $this->attendanceEmployees->forPeriod($period, $conversion->employee_category);
+        $employees = $this->attendanceEmployees->forPeriod($period, $conversion->employee_category->category());
 
         if ($conversion->sub_unit_id !== null && ! $this->access->isLimited()) {
             $employees = $employees->filter(fn (PeriodEmployee $item) => ($item->subUnit()['id'] ?? null) === $conversion->sub_unit_id);

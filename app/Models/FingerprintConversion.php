@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\FingerprintConversionStatus;
+use App\Enums\FingerprintEmployeeGroup;
 use App\Support\DataPeriod;
 use Database\Factories\FingerprintConversionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,7 +14,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Satu konversi file mesin finger print (tabel fingerprint_conversions) untuk satu periode + kategori (+ sub unit).
+ * Satu konversi file mesin finger print (tabel fingerprint_conversions) untuk satu periode + kelompok
+ * (Casual / Daily Worker / Semua, lihat FingerprintEmployeeGroup) (+ sub unit).
  * Isi file disimpan sekali di fingerprint_conversion_scans; pencocokan & pratinjau dihitung ulang setiap dibuka.
  * Ditulis lewat App\Services\Attendance\Fingerprint\*, bukan langsung.
  */
@@ -31,7 +32,7 @@ class FingerprintConversion extends Model
     protected function casts(): array
     {
         return [
-            'employee_category' => EmployeeCategory::class,
+            'employee_category' => FingerprintEmployeeGroup::class,
             'status' => FingerprintConversionStatus::class,
             'file_size' => 'integer',
             'file_period_start' => 'date',

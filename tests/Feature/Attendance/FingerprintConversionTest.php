@@ -104,7 +104,7 @@ class FingerprintConversionTest extends TestCase
     {
         $this->uploadFingerprint([['machine_id' => '1']], category: 'permanent_pkwt')
             ->assertUnprocessable()
-            ->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
+            ->assertJsonPath('errors.employee_category.0', 'Kelompok harus Casual, Daily Worker, atau Semua karyawan');
 
         $this->post('/api/v1/fingerprint-conversions', [
             'file' => UploadedFile::fake()->create('absen.pdf', 10),
@@ -136,7 +136,7 @@ class FingerprintConversionTest extends TestCase
             $this->uploadFingerprint([['machine_id' => '1218']], extra: ['replace_conversion_id' => $id])
                 ->assertUnprocessable()
                 ->assertJsonPath('code', 'invalid_replace')
-                ->assertJsonPath('errors.replace_conversion_id.0', 'Draf yang akan diganti tidak ditemukan, sudah diterapkan, atau berbeda periode / kategori.');
+                ->assertJsonPath('errors.replace_conversion_id.0', 'Draf yang akan diganti tidak ditemukan, sudah diterapkan, atau berbeda periode / kelompok.');
         }
         $this->assertSame(2, FingerprintConversion::count());
     }
@@ -230,7 +230,7 @@ class FingerprintConversionTest extends TestCase
 
         $this->getJson('/api/v1/fingerprint-conversions?period=2026-10&employee_category=permanent_pkwt')
             ->assertUnprocessable()
-            ->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
+            ->assertJsonPath('errors.employee_category.0', 'Kelompok harus Casual, Daily Worker, atau Semua karyawan');
     }
 
     public function test_history_lists_conversions_with_kpi(): void

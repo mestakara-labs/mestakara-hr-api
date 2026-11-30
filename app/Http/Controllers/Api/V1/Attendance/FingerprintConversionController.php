@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1\Attendance;
 
-use App\Enums\EmployeeCategory;
+use App\Enums\AttendanceCode;
+use App\Enums\AttendanceSource;
 use App\Enums\FingerprintConversionStatus;
+use App\Enums\FingerprintEmployeeGroup;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\FingerprintConversionPeriodRequest;
 use App\Http\Requests\Attendance\FingerprintConversionStoreRequest;
+use App\Http\Requests\Attendance\FingerprintExportRequest;
 use App\Http\Requests\Attendance\FingerprintPreviewRequest;
 use App\Http\Requests\Attendance\FingerprintSuggestionRequest;
 use App\Http\Resources\Attendance\FingerprintConversionResource;
+use App\Models\AttendanceDay;
 use App\Models\FingerprintConversion;
 use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendancePeriod;
@@ -65,22 +69,22 @@ class FingerprintConversionController extends Controller
     /**
      * Riwayat konversi
      *
-     * Tanpa `employee_category` = Casual + Daily Worker (KPI dijumlahkan). KPI per kelompok (kategori + sub unit)
-     * dihitung dari konversi yang berlaku: yang diterapkan, atau draf terbaru bila belum ada yang diterapkan;
-     * active_employees = karyawan aktif kategori itu di periode dalam cakupan akun.
+     * Tanpa `employee_category` = semua kelompok (casual, daily_worker, all). KPI:
+     *   employees_filled, k_days   dari Daftar Hadir bersumber finger_print di periode (tidak dobel antarkonversi)
+     *   active_employees           karyawan aktif kelompok itu di periode dalam cakupan akun
+     *   mobile_only, unknown_ids, name_mismatches  dijumlahkan dari konversi yang berlaku tiap kelompok + sub unit
+     *                              (diterapkan, atau draf terbaru bila belum ada yang diterapkan)
      */
     public function index(FingerprintConversionPeriodRequest $request): JsonResponse
     {
         $period = $request->period();
-        $categories = $request->optionalCategory() === null
-            ? array_map(fn (string $value) => EmployeeCategory::from($value), EmployeeCategory::dailyWageValues())
-            : [$request->optionalCategory()];
+        $group = $request->optionalGroup();
         $page = (int) $request->validated('page', 1);
 
         $all = FingerprintConversion::query()
             ->with(['subUnit', 'creator', 'applier'])
             ->where('period', $period->period)
-            ->whereIn('employee_category', $categories)
+            ->when($group !== null, fn ($query) => $query->where('employee_category', $group))
             ->when($this->access->isLimited(), fn ($query) => $query->where('sub_unit_id', $this->access->subUnitId))
             ->latest()
             ->orderByDesc('id')
@@ -94,10 +98,9 @@ class FingerprintConversionController extends Controller
             'conversions' => $all->count(),
             'applied' => $all->where('status', FingerprintConversionStatus::Applied)->count(),
             'drafts' => $all->where('status', FingerprintConversionStatus::Draft)->count(),
-            'employees_filled' => 0,
-            'active_employees' => array_sum(array_map(fn (EmployeeCategory $category) => $this->activeEmployees($period, $category), $categories)),
+            ...$this->fingerprintDays($period, $group ?? FingerprintEmployeeGroup::All),
+            'active_employees' => $this->attendanceEmployees->forPeriod($period, ($group ?? FingerprintEmployeeGroup::All)->category())->count(),
             'mobile_only' => 0,
-            'k_days' => 0,
             'needs_action' => $actionCounts->filter(fn (int $count) => $count > 0)->count(),
             'unknown_ids' => 0,
             'name_mismatches' => 0,
@@ -110,8 +113,6 @@ class FingerprintConversionController extends Controller
                 continue;
             }
             $summary = $this->matcher->match($current)->summary;
-            $kpi['employees_filled'] += $applied?->apply_result['employees_filled'] ?? 0;
-            $kpi['k_days'] += $applied?->apply_result['k_days'] ?? 0;
             $kpi['mobile_only'] += $summary['without_fingerprint']['with_mobile'];
             $kpi['unknown_ids'] += $summary['unknown_count'];
             $kpi['name_mismatches'] += $summary['name_mismatch_count'];
@@ -139,7 +140,7 @@ class FingerprintConversionController extends Controller
         $conversion = $this->conversions->create(
             $request->file('file'),
             $request->period(),
-            $request->employeeCategory(),
+            $request->group(),
             $request->validated('sub_unit_id'),
             $request->validated('replace_conversion_id'),
         );
@@ -246,12 +247,13 @@ class FingerprintConversionController extends Controller
      * Unduh Daftar Hadir hasil konversi (Excel)
      *
      * Template Daftar Hadir (sama dengan Unggah Absensi) berisi Daftar Hadir setelah konversi diterapkan, sehingga
-     * bisa diunggah ulang. Nama file di header Content-Disposition.
+     * bisa diunggah ulang. Satu file per kategori: ?employee_category=casual|daily_worker WAJIB untuk konversi kelompok
+     * all (kosong = 422). Nama file di header Content-Disposition.
      */
-    public function export(FingerprintConversion $conversion, FingerprintExport $export): BinaryFileResponse
+    public function export(FingerprintExportRequest $request, FingerprintConversion $conversion, FingerprintExport $export): BinaryFileResponse
     {
         $this->conversions->ensureAccessible($conversion);
-        $file = $export->write($conversion);
+        $file = $export->write($conversion, $request->category());
 
         return response()
             ->file($file['path'], [
@@ -312,9 +314,25 @@ class FingerprintConversionController extends Controller
         ];
     }
 
-    /** Karyawan kategori itu yang aktif di periode & terlihat akun (KPI saat belum ada konversi). */
-    private function activeEmployees(AttendancePeriod $period, EmployeeCategory $category): int
+    /**
+     * Karyawan terisi & hari K bersumber finger_print di periode itu, karyawan kelompok itu dalam cakupan akun.
+     *
+     * @return array{employees_filled: int, k_days: int}
+     */
+    private function fingerprintDays(AttendancePeriod $period, FingerprintEmployeeGroup $group): array
     {
-        return $this->attendanceEmployees->forPeriod($period, $category)->count();
+        $query = AttendanceDay::query()
+            ->join('employees as e', 'e.id', '=', 'attendance_days.employee_id')
+            ->where('attendance_days.source', AttendanceSource::FingerPrint)
+            ->where('attendance_days.status_code', AttendanceCode::Work)
+            ->where('attendance_days.date', '>=', $period->start()->toDateString())
+            ->where('attendance_days.date', '<', $period->end()->addDay()->toDateString())
+            ->whereIn('e.employment_status', $group->employmentStatusValues());
+        $this->access->scopeEmployeeColumn($query, 'attendance_days.employee_id');
+
+        return [
+            'employees_filled' => (clone $query)->distinct()->count('attendance_days.employee_id'),
+            'k_days' => $query->count(),
+        ];
     }
 }

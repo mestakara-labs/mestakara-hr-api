@@ -2,12 +2,12 @@
 
 namespace App\Http\Requests\Attendance;
 
-use App\Enums\EmployeeCategory;
+use App\Enums\FingerprintEmployeeGroup;
 use Illuminate\Validation\Rule;
 
 /**
- * Riwayat Konversi Finger Print: ?period=YYYY-MM&employee_category=casual|daily_worker&page=.
- * employee_category OPSIONAL: kosong = Casual + Daily Worker.
+ * Riwayat Konversi Finger Print: ?period=YYYY-MM&employee_category=casual|daily_worker|all&page=.
+ * employee_category OPSIONAL: kosong = semua kelompok; selain itu = konversi berkelompok itu saja.
  */
 class FingerprintConversionPeriodRequest extends AttendancePeriodRequest
 {
@@ -15,15 +15,23 @@ class FingerprintConversionPeriodRequest extends AttendancePeriodRequest
     {
         return [
             ...parent::rules(),
-            /** Kategori karyawan: casual atau daily_worker. Kosong = keduanya. */
-            'employee_category' => ['nullable', Rule::in(EmployeeCategory::dailyWageValues())],
+            /** Kelompok: casual, daily_worker, atau all. Kosong = semua kelompok. */
+            'employee_category' => ['nullable', Rule::enum(FingerprintEmployeeGroup::class)],
             'page' => ['nullable', 'integer', 'min:1'],
         ];
     }
 
-    /** null = semua kategori berupah harian. */
-    public function optionalCategory(): ?EmployeeCategory
+    public function messages(): array
     {
-        return EmployeeCategory::tryFrom((string) $this->validated('employee_category'));
+        return [
+            ...parent::messages(),
+            'employee_category.enum' => FingerprintEmployeeGroup::INVALID_MESSAGE,
+        ];
+    }
+
+    /** null = semua kelompok. */
+    public function optionalGroup(): ?FingerprintEmployeeGroup
+    {
+        return FingerprintEmployeeGroup::tryFrom((string) $this->validated('employee_category'));
     }
 }

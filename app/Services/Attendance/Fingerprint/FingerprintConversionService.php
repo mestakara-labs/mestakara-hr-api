@@ -2,8 +2,8 @@
 
 namespace App\Services\Attendance\Fingerprint;
 
-use App\Enums\EmployeeCategory;
 use App\Enums\FingerprintConversionStatus;
+use App\Enums\FingerprintEmployeeGroup;
 use App\Models\FingerprintConversion;
 use App\Models\FingerprintConversionScan;
 use App\Services\Attendance\AttendancePeriod;
@@ -34,7 +34,7 @@ class FingerprintConversionService
     public function create(
         UploadedFile $file,
         AttendancePeriod $period,
-        EmployeeCategory $category,
+        FingerprintEmployeeGroup $category,
         ?string $subUnitId,
         ?string $replaceConversionId,
     ): FingerprintConversion {
@@ -139,7 +139,7 @@ class FingerprintConversionService
     }
 
     /** Draf yang boleh diganti: status draf, periode + kategori sama, dalam cakupan akun. Selain itu 422 invalid_replace. */
-    private function replaceable(string $id, AttendancePeriod $period, EmployeeCategory $category): FingerprintConversion
+    private function replaceable(string $id, AttendancePeriod $period, FingerprintEmployeeGroup $category): FingerprintConversion
     {
         $conversion = FingerprintConversion::query()->find($id);
         $valid = $conversion !== null
@@ -150,7 +150,7 @@ class FingerprintConversionService
 
         if (! $valid) {
             throw new FingerprintConversionException(
-                'Draf yang akan diganti tidak ditemukan, sudah diterapkan, atau berbeda periode / kategori.',
+                'Draf yang akan diganti tidak ditemukan, sudah diterapkan, atau berbeda periode / kelompok.',
                 FingerprintConversionException::INVALID_REPLACE,
                 field: 'replace_conversion_id',
             );

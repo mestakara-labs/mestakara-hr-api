@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceImportController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceRecordController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
+use App\Http\Controllers\Api\V1\Attendance\FingerprintConversionSettingController;
 use App\Http\Controllers\Api\V1\Attendance\FlaggedAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\ManualAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeDwController;
@@ -267,6 +268,11 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'show']);
         Route::put('/employees/{employee}/attendance', [EmployeeAttendanceController::class, 'update']);
     });
+
+    // --- Konversi Finger Print -> Daftar Hadir ------------------------------------------------
+    // Pengaturan: dilihat absensi.kelola, diubah hanya Superadmin (master.kelola).
+    Route::get('/fingerprint-conversion-settings', [FingerprintConversionSettingController::class, 'show'])->middleware('can:absensi.kelola');
+    Route::put('/fingerprint-conversion-settings', [FingerprintConversionSettingController::class, 'update'])->middleware('can:master.kelola');
 
     // --- Lembur (manual & DW otomatis) ---------------------------------------------------
     Route::middleware('can:lembur.kelola')->group(function () {

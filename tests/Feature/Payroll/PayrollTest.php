@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Payroll;
 
+use App\Models\CostCenter;
 use App\Models\PayrollDeduction;
 use App\Models\PayrollDeductionChange;
 use App\Models\PayrollPeriodEvent;
@@ -193,7 +194,10 @@ class PayrollTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('errors.period.0', 'Periode upah Oktober 2026 sudah dikunci');
         $this->postJson('/api/v1/payroll/deductions/copy-previous', ['period' => '2026-10', 'save' => true])->assertUnprocessable();
 
-        $scheme = ['wage_type' => 'Harian', 'base_salary' => 2_700_000, 'working_days' => 26];
+        $scheme = [
+            'wage_type' => 'Harian', 'base_salary' => 2_700_000, 'working_days' => 26,
+            'cost_center_id' => CostCenter::factory()->create()->id, 'bank_name' => 'BRI', 'account_number' => '0123', 'account_holder' => 'ANI',
+        ];
         $this->postJson("/api/v1/employees/{$this->ani->id}/wage-schemes", [...$scheme, 'effective_date' => '2026-10-15'])
             ->assertUnprocessable()
             ->assertJsonPath('errors.effective_date.0', 'Berlaku Mulai 15/10/2026 mengubah upah periode Oktober 2026 yang sudah dikunci');

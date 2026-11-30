@@ -144,6 +144,7 @@ class EmployeePayrollHistoryTest extends TestCase
 
         $this->postJson("/api/v1/employees/{$employee->id}/wage-schemes", [
             'wage_type' => 'Harian', 'base_salary' => 2_600_000, 'is_capped' => true, 'effective_date' => '2026-10-01',
+            ...$this->accountAndCostCenter(),
         ])
             ->assertCreated()
             ->assertJsonPath('data.working_days', 25)
@@ -154,6 +155,35 @@ class EmployeePayrollHistoryTest extends TestCase
             ->assertJsonPath('data.has_meal_allowance', false)
             ->assertJsonPath('data.meal_allowance_per_day', 0)
             ->assertJsonPath('data.payroll_group', null);
+    }
+
+    public function test_wage_scheme_requires_cost_center_and_bank_account_and_records_them_only_when_changed(): void
+    {
+        $employee = $this->casual();
+        $url = "/api/v1/employees/{$employee->id}/wage-schemes";
+        $scheme = ['wage_type' => 'Harian', 'base_salary' => 2_500_000, 'effective_date' => '2026-09-01'];
+
+        $this->postJson($url, $scheme)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.cost_center_id.0', 'Cost Center wajib dipilih')
+            ->assertJsonPath('errors.bank_name.0', 'Nama Bank wajib diisi')
+            ->assertJsonPath('errors.account_number.0', 'No. Rekening wajib diisi')
+            ->assertJsonPath('errors.account_holder.0', 'Atas Nama wajib diisi');
+        $this->postJson($url, [...$scheme, ...$this->accountAndCostCenter(), 'account_number' => '0123-45'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.account_number.0', 'No. Rekening hanya boleh berisi angka');
+
+        $account = $this->accountAndCostCenter();
+        $this->postJson($url, [...$scheme, ...$account])->assertCreated();
+        // Rekening & cost center sama: hanya skema yang dicatat.
+        $this->postJson($url, [...$scheme, ...$account, 'base_salary' => 2_600_000, 'effective_date' => '2026-10-01'])->assertCreated();
+        // Rekening berubah: dicatat baru dengan tanggal berlaku skema.
+        $this->postJson($url, [...$scheme, ...$account, 'account_number' => '999888', 'effective_date' => '2026-11-01'])->assertCreated();
+
+        $this->assertSame(3, $employee->wageSchemes()->count());
+        $this->assertSame(['2026-09-01'], $employee->costCenterHistories()->pluck('effective_date')->map->toDateString()->all());
+        $this->assertSame(['2026-09-01 012301000123567', '2026-11-01 999888'], $employee->bankAccounts()->orderBy('effective_date')->get()
+            ->map(fn (EmployeeBankAccount $item) => $item->effective_date->toDateString().' '.$item->account_number)->all());
     }
 
     public function test_wage_scheme_only_for_casual_and_daily_worker(): void
@@ -171,7 +201,7 @@ class EmployeePayrollHistoryTest extends TestCase
     {
         $employee = $this->casual();
         $url = "/api/v1/employees/{$employee->id}/wage-schemes";
-        $base = ['wage_type' => 'Harian', 'base_salary' => 2_500_000, 'effective_date' => '2026-10-01'];
+        $base = ['wage_type' => 'Harian', 'base_salary' => 2_500_000, 'effective_date' => '2026-10-01', ...$this->accountAndCostCenter()];
 
         $this->postJson($url, [...$base, 'has_meal_allowance' => true])
             ->assertUnprocessable()
@@ -198,10 +228,11 @@ class EmployeePayrollHistoryTest extends TestCase
             ->assertJsonPath('errors.working_days.0', 'HKE harus 1–31');
 
         $group = PayrollGroup::factory()->create(['name' => 'Gunung Mas']);
-        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => $group->id, 'effective_date' => '2026-09-01'])
+        $account = $this->accountAndCostCenter();
+        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => $group->id, 'effective_date' => '2026-09-01', ...$account])
             ->assertCreated()
             ->assertJsonPath('data.payroll_group.name', 'Gunung Mas');
-        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => null, 'effective_date' => '2026-10-01'])
+        $this->postJson($url, ['wage_type' => 'Bulanan', 'base_salary' => 3_000_000, 'payroll_group_id' => null, 'effective_date' => '2026-10-01', ...$account])
             ->assertCreated()
             ->assertJsonPath('data.payroll_group', null);
 
@@ -244,5 +275,14 @@ class EmployeePayrollHistoryTest extends TestCase
         return $employee->bankAccounts()->create([
             'bank_name' => 'BRI', 'account_number' => $number, 'account_holder' => $employee->name, 'effective_date' => $effectiveDate,
         ]);
+    }
+
+    /** @return array{cost_center_id: string, bank_name: string, account_number: string, account_holder: string} */
+    private function accountAndCostCenter(): array
+    {
+        return [
+            'cost_center_id' => CostCenter::factory()->create()->id,
+            'bank_name' => 'BRI', 'account_number' => '012301000123567', 'account_holder' => 'ANI',
+        ];
     }
 }

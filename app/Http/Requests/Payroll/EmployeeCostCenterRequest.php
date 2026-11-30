@@ -13,7 +13,7 @@ class EmployeeCostCenterRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'cost_center_id' => ['required', 'uuid', 'exists:cost_centers,id'],
+            ...self::costCenterRules(),
             /**
              * Berlaku mulai, format YYYY-MM-DD.
              *
@@ -26,11 +26,26 @@ class EmployeeCostCenterRequest extends FormRequest
 
     public function messages(): array
     {
+        return [...self::costCenterMessages(), ...WageSchemeRules::effectiveDateMessages()];
+    }
+
+    /**
+     * Isian cost center (juga dipakai form Skema Upah satu karyawan).
+     *
+     * @return array<string, list<string>>
+     */
+    public static function costCenterRules(): array
+    {
+        return ['cost_center_id' => ['required', 'uuid', 'exists:cost_centers,id']];
+    }
+
+    /** @return array<string, string> */
+    public static function costCenterMessages(): array
+    {
         return [
             'cost_center_id.required' => 'Cost Center wajib dipilih',
             'cost_center_id.uuid' => 'Cost Center tidak ditemukan',
             'cost_center_id.exists' => 'Cost Center tidak ditemukan',
-            ...WageSchemeRules::effectiveDateMessages(),
         ];
     }
 }

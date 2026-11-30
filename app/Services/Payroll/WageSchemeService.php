@@ -17,20 +17,33 @@ use Illuminate\Validation\ValidationException;
 class WageSchemeService
 {
     /**
-     * Tambah satu catatan skema dari isian yang sudah divalidasi (EmployeeWageSchemeRequest).
+     * Tambah satu catatan skema dari isian yang sudah divalidasi (EmployeeWageSchemeRequest). Cost center & rekening
+     * ikut dicatat (tanggal berlaku sama) HANYA bila berbeda dari yang berlaku pada tanggal itu.
      *
      * @param  array<string, mixed>  $validated
      */
     public function create(Employee $employee, array $validated): EmployeeWageScheme
     {
         self::ensureNotLocked($validated['effective_date']);
+        $date = Carbon::parse($validated['effective_date']);
+        $base = ['effective_date' => $validated['effective_date'], 'notes' => $validated['notes'] ?? null, 'created_by' => auth()->id()];
+        $employee->loadMissing(['costCenterHistories', 'bankAccounts']);
 
-        return $employee->wageSchemes()->create([
-            ...WageSchemeRules::normalize($validated),
-            'effective_date' => $validated['effective_date'],
-            'notes' => $validated['notes'] ?? null,
-            'created_by' => auth()->id(),
-        ]);
+        return DB::transaction(function () use ($employee, $validated, $date, $base) {
+            $scheme = $employee->wageSchemes()->create([...WageSchemeRules::normalize($validated), ...$base]);
+
+            if ($employee->costCenterOn($date)?->cost_center_id !== $validated['cost_center_id']) {
+                $employee->costCenterHistories()->create([...$base, 'cost_center_id' => $validated['cost_center_id']]);
+            }
+
+            $account = Arr::only($validated, ['bank_name', 'account_number', 'account_holder']);
+            $current = $employee->bankAccountOn($date);
+            if ($current === null || $current->only(array_keys($account)) !== $account) {
+                $employee->bankAccounts()->create([...$base, ...$account]);
+            }
+
+            return $scheme;
+        });
     }
 
     /**

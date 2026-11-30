@@ -286,6 +286,7 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
         Route::get('/fingerprint-conversions/{conversion}/preview', [FingerprintConversionController::class, 'preview']);
         Route::post('/fingerprint-conversions/{conversion}/apply', [FingerprintConversionController::class, 'apply']);
         Route::post('/fingerprint-conversions/{conversion}/cancel-apply', [FingerprintConversionController::class, 'cancelApply']);
+        Route::get('/fingerprint-conversions/{conversion}/export', [FingerprintConversionController::class, 'export']);
         Route::get('/fingerprint-conversions/{conversion}/original-file', [FingerprintConversionController::class, 'originalFile']);
 
         Route::get('/machine-id-mappings', [MachineIdMappingController::class, 'index']);

@@ -14,6 +14,7 @@ use App\Models\FingerprintConversion;
 use App\Models\PayrollPeriod;
 use App\Models\SubUnit;
 use App\Models\User;
+use App\Services\Attendance\AttendanceListLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
@@ -146,6 +147,32 @@ class FingerprintApplyTest extends TestCase
 
         $this->postJson("/api/v1/fingerprint-conversions/{$id}/apply")->assertForbidden();
         $this->assertSame(0, AttendanceDay::count());
+    }
+
+    public function test_export_is_a_reuploadable_attendance_list_with_the_conversion_codes(): void
+    {
+        $this->storeCode($this->ani, '2026-10-25', 'S');    // di luar rentang file: kode tersimpan ikut
+        $id = $this->uploadFingerprint(
+            [['machine_id' => '1218', 'machine_name' => 'ANI SURYANI', 'scans' => ['2026-10-02' => ['07:00']]]],
+            start: '2026-10-01',
+            end: '2026-10-20',
+        )->json('data.id');
+
+        $response = $this->get("/api/v1/fingerprint-conversions/{$id}/export")
+            ->assertOk()
+            ->assertDownload('Daftar Hadir Finger Print Karyawan Casual - Oktober 2026.xlsx');
+
+        $spreadsheet = $this->spreadsheetOf($response);
+        $sheet = $spreadsheet->getSheetByName(AttendanceListLayout::SHEET_TITLE);
+        $row = $this->attendanceRow($sheet, $this->ani);
+        $codes = collect(range(1, 31))
+            ->mapWithKeys(fn (int $day) => [$day => (string) $sheet->getCell(AttendanceListLayout::dateLetter($day).$row)->getValue()])
+            ->filter()
+            ->all();
+        $this->assertSame([2 => 'K', 25 => 'S'], $codes);
+
+        // Bisa diunggah ulang lewat Unggah Absensi.
+        $this->preview($spreadsheet, 'daftar_hadir')->assertOk();
     }
 
     /** @param  array<string, list<string>>  $scans */

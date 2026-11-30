@@ -15,6 +15,7 @@ use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendancePeriod;
 use App\Services\Attendance\Fingerprint\FingerprintApplyService;
 use App\Services\Attendance\Fingerprint\FingerprintConversionService;
+use App\Services\Attendance\Fingerprint\FingerprintExport;
 use App\Services\Attendance\Fingerprint\FingerprintMatcher;
 use App\Services\Attendance\Fingerprint\FingerprintPreview;
 use App\Services\Attendance\Fingerprint\FingerprintSampleWorkbook;
@@ -26,6 +27,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
@@ -40,6 +42,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   GET  /fingerprint-conversions/{id}/preview        pratinjau Daftar Hadir (dihitung ulang setiap dibuka)
  *   POST /fingerprint-conversions/{id}/apply          terapkan ke Daftar Hadir
  *   POST /fingerprint-conversions/{id}/cancel-apply   batalkan penerapan
+ *   GET  /fingerprint-conversions/{id}/export         Excel template Daftar Hadir hasil konversi
  *   GET  /fingerprint-conversions/{id}/original-file  file asli
  */
 class FingerprintConversionController extends Controller
@@ -222,6 +225,25 @@ class FingerprintConversionController extends Controller
         $this->conversions->ensureAccessible($conversion);
 
         return ApiResponse::success($applyService->cancel($conversion), 'Penerapan konversi finger print dibatalkan.');
+    }
+
+    /**
+     * Unduh Daftar Hadir hasil konversi (Excel)
+     *
+     * Template Daftar Hadir (sama dengan Unggah Absensi) berisi Daftar Hadir setelah konversi diterapkan, sehingga
+     * bisa diunggah ulang. Nama file di header Content-Disposition.
+     */
+    public function export(FingerprintConversion $conversion, FingerprintExport $export): BinaryFileResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+        $file = $export->write($conversion);
+
+        return response()
+            ->file($file['path'], [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Content-Disposition' => 'attachment; filename="'.$file['file_name'].'"; filename*=UTF-8\'\''.rawurlencode($file['file_name']),
+            ])
+            ->deleteFileAfterSend();
     }
 
     /**

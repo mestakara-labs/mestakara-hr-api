@@ -300,7 +300,8 @@ class FingerprintPreview
             Schedule::query()
                 ->with('shift')
                 ->whereIn('employee_id', $chunk)
-                ->whereBetween('work_date', [$from->toDateString(), $to->toDateString()])
+                ->where('work_date', '>=', $from->toDateString())
+                ->where('work_date', '<', $to->copy()->addDay()->toDateString())
                 ->get()
                 ->each(function (Schedule $schedule) use (&$byEmployee) {
                     $byEmployee[$schedule->employee_id][$schedule->work_date->toDateString()][] = $schedule;
@@ -320,7 +321,8 @@ class FingerprintPreview
         foreach (array_chunk($employeeIds, 500) as $chunk) {
             AttendanceDay::query()
                 ->whereIn('employee_id', $chunk)
-                ->whereBetween('date', [$from->toDateString(), $to->toDateString()])
+                ->where('date', '>=', $from->toDateString())
+                ->where('date', '<', $to->copy()->addDay()->toDateString())
                 ->get()
                 ->each(function (AttendanceDay $day) use (&$days) {
                     $days[$day->employee_id][$day->date->toDateString()] = $day;
@@ -345,8 +347,10 @@ class FingerprintPreview
         return AttendanceDay::query()
             ->whereIn('employee_id', $employeeIds)
             ->where('status_code', AttendanceCode::Work)
-            ->whereBetween('date', [$period->start()->toDateString(), $period->end()->toDateString()])
-            ->where(fn ($query) => $query->where('date', '<', $from->toDateString())->orWhere('date', '>', $to->toDateString()))
+            ->where('date', '>=', $period->start()->toDateString())
+            ->where('date', '<', $period->end()->copy()->addDay()->toDateString())
+            // Rentang dengan batas "<" hari berikutnya: kolom date bisa tersimpan berikut jamnya.
+            ->where(fn ($query) => $query->where('date', '<', $from->toDateString())->orWhere('date', '>=', $to->copy()->addDay()->toDateString()))
             ->selectRaw('employee_id, count(*) as total')
             ->groupBy('employee_id')
             ->pluck('total', 'employee_id')

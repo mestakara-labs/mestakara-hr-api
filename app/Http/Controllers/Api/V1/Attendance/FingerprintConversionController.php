@@ -13,6 +13,7 @@ use App\Http\Resources\Attendance\FingerprintConversionResource;
 use App\Models\FingerprintConversion;
 use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendancePeriod;
+use App\Services\Attendance\Fingerprint\FingerprintApplyService;
 use App\Services\Attendance\Fingerprint\FingerprintConversionService;
 use App\Services\Attendance\Fingerprint\FingerprintMatcher;
 use App\Services\Attendance\Fingerprint\FingerprintPreview;
@@ -37,6 +38,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   GET  /fingerprint-conversions/{id}/matches        hasil pencocokan per ID mesin
  *   GET  /fingerprint-conversions/{id}/suggestions    saran karyawan untuk satu ID mesin
  *   GET  /fingerprint-conversions/{id}/preview        pratinjau Daftar Hadir (dihitung ulang setiap dibuka)
+ *   POST /fingerprint-conversions/{id}/apply          terapkan ke Daftar Hadir
+ *   POST /fingerprint-conversions/{id}/cancel-apply   batalkan penerapan
  *   GET  /fingerprint-conversions/{id}/original-file  file asli
  */
 class FingerprintConversionController extends Controller
@@ -193,6 +196,32 @@ class FingerprintConversionController extends Controller
             'rows' => $rows['rows'],
             'meta' => ['page' => $page, 'per_page' => $perPage, 'total' => $rows['total']],
         ], 'Pratinjau konversi finger print.');
+    }
+
+    /**
+     * Terapkan ke Daftar Hadir
+     *
+     * Menulis hasil pratinjau (sumber finger_print). Mobile / atasan / manual tidak ditimpa. Konversi lain yang masih
+     * diterapkan untuk periode + kategori + sub unit yang sama menjadi superseded. 422 period_locked bila periode dikunci.
+     */
+    public function apply(FingerprintConversion $conversion, FingerprintApplyService $applyService): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+
+        return ApiResponse::success($applyService->apply($conversion), 'Konversi finger print berhasil diterapkan.');
+    }
+
+    /**
+     * Batalkan penerapan
+     *
+     * Hari yang masih berasal dari konversi ini dipulihkan; yang sudah diubah sumber lain dilewati (skipped_days).
+     * Konversi kembali draft; konversi yang tadinya digantikan kembali applied (reactivated).
+     */
+    public function cancelApply(FingerprintConversion $conversion, FingerprintApplyService $applyService): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+
+        return ApiResponse::success($applyService->cancel($conversion), 'Penerapan konversi finger print dibatalkan.');
     }
 
     /**

@@ -221,7 +221,8 @@ class FingerprintMatcher
         $withMobile = $withoutFingerprint->isEmpty() ? 0 : AttendanceDay::query()
             ->whereIn('employee_id', $withoutFingerprint->all())
             ->whereIn('source', [AttendanceSource::Mobile, AttendanceSource::Supervisor])
-            ->whereBetween('date', [$conversion->file_period_start->toDateString(), $conversion->file_period_end->toDateString()])
+            ->where('date', '>=', $conversion->file_period_start->toDateString())
+            ->where('date', '<', $conversion->file_period_end->copy()->addDay()->toDateString())
             ->distinct()
             ->count('employee_id');
 

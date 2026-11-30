@@ -1,0 +1,228 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Attendance;
+
+use App\Enums\EmployeeCategory;
+use App\Enums\FingerprintConversionStatus;
+use App\Http\Controllers\Controller;
+use App\Http\Requests\Attendance\FingerprintConversionPeriodRequest;
+use App\Http\Requests\Attendance\FingerprintConversionStoreRequest;
+use App\Http\Requests\Attendance\FingerprintSuggestionRequest;
+use App\Http\Resources\Attendance\FingerprintConversionResource;
+use App\Models\FingerprintConversion;
+use App\Services\Attendance\AttendanceEmployees;
+use App\Services\Attendance\AttendancePeriod;
+use App\Services\Attendance\Fingerprint\FingerprintConversionService;
+use App\Services\Attendance\Fingerprint\FingerprintMatcher;
+use App\Services\Attendance\Fingerprint\FingerprintSampleWorkbook;
+use App\Services\Attendance\Fingerprint\MachineIdMappingService;
+use App\Services\Attendance\PeriodEmployee;
+use App\Support\ApiResponse;
+use App\Support\SubUnitAccess;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+/**
+ * KONVERSI FINGER PRINT -> Daftar Hadir (Kehadiran › Konversi Finger Print). Semua di can:absensi.kelola.
+ *
+ *   GET  /fingerprint-conversions                     riwayat + KPI per periode & kategori
+ *   GET  /fingerprint-conversions/sample-file         contoh file "Daftar Catatan" sintetis
+ *   POST /fingerprint-conversions                     unggah file mesin -> draf
+ *   GET  /fingerprint-conversions/{id}                detail (+ raw_preview, apply_result)
+ *   GET  /fingerprint-conversions/{id}/matches        hasil pencocokan per ID mesin
+ *   GET  /fingerprint-conversions/{id}/suggestions    saran karyawan untuk satu ID mesin
+ *   GET  /fingerprint-conversions/{id}/original-file  file asli
+ */
+class FingerprintConversionController extends Controller
+{
+    private const PER_PAGE = 20;
+
+    /** Jumlah tanggal & ID mesin di raw_preview. */
+    private const RAW_PREVIEW_DATES = 5;
+
+    private const RAW_PREVIEW_ROWS = 20;
+
+    public function __construct(
+        private FingerprintConversionService $conversions,
+        private FingerprintMatcher $matcher,
+        private SubUnitAccess $access,
+        private AttendanceEmployees $attendanceEmployees,
+    ) {}
+
+    /**
+     * Riwayat konversi
+     *
+     * KPI dihitung dari konversi yang berlaku (diterapkan, atau draf terbaru bila belum ada yang diterapkan).
+     */
+    public function index(FingerprintConversionPeriodRequest $request): JsonResponse
+    {
+        $period = $request->period();
+        $category = $request->employeeCategory();
+        $page = (int) $request->validated('page', 1);
+
+        $all = FingerprintConversion::query()
+            ->with(['subUnit', 'creator', 'applier'])
+            ->where('period', $period->period)
+            ->where('employee_category', $category)
+            ->when($this->access->isLimited(), fn ($query) => $query->where('sub_unit_id', $this->access->subUnitId))
+            ->latest()
+            ->orderByDesc('id')
+            ->get();
+
+        $actionCounts = $all
+            ->filter(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Draft)
+            ->mapWithKeys(fn (FingerprintConversion $conversion) => [$conversion->id => $this->matcher->match($conversion)->actionCount()]);
+
+        $current = $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Applied)
+            ?? $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Draft);
+        $currentMatch = $current === null ? null : $this->matcher->match($current);
+        $applied = $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Applied);
+
+        return ApiResponse::success([
+            'kpi' => [
+                'conversions' => $all->count(),
+                'applied' => $all->where('status', FingerprintConversionStatus::Applied)->count(),
+                'drafts' => $all->where('status', FingerprintConversionStatus::Draft)->count(),
+                'employees_filled' => $applied?->apply_result['employees_filled'] ?? 0,
+                'active_employees' => $currentMatch?->inScope->count() ?? $this->activeEmployees($period, $category),
+                'mobile_only' => $currentMatch?->summary['without_fingerprint']['with_mobile'] ?? 0,
+                'k_days' => $applied?->apply_result['k_days'] ?? 0,
+                'needs_action' => $actionCounts->filter(fn (int $count) => $count > 0)->count(),
+                'unknown_ids' => $currentMatch?->summary['unknown_count'] ?? 0,
+                'name_mismatches' => $currentMatch?->summary['name_mismatch_count'] ?? 0,
+            ],
+            'items' => $all->forPage($page, self::PER_PAGE)
+                ->map(fn (FingerprintConversion $conversion) => FingerprintConversionResource::make($conversion)
+                    ->withActionCount($actionCounts->get($conversion->id, 0))
+                    ->resolve($request))
+                ->values(),
+            'meta' => ['page' => $page, 'per_page' => self::PER_PAGE, 'total' => $all->count()],
+        ], 'Riwayat konversi finger print.');
+    }
+
+    /**
+     * Unggah file mesin
+     *
+     * File dibaca sekali dan disimpan sebagai draf. 422 dengan `code`: file_not_recognized, period_mismatch
+     * (+ `file_period`), period_locked, invalid_replace.
+     */
+    public function store(FingerprintConversionStoreRequest $request): JsonResponse
+    {
+        $conversion = $this->conversions->create(
+            $request->file('file'),
+            $request->period(),
+            $request->employeeCategory(),
+            $request->validated('sub_unit_id'),
+            $request->validated('replace_conversion_id'),
+        );
+
+        return ApiResponse::success($this->detail($conversion, $request), 'File finger print berhasil dibaca.', 201);
+    }
+
+    /**
+     * Detail konversi
+     */
+    public function show(Request $request, FingerprintConversion $conversion): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+
+        return ApiResponse::success($this->detail($conversion, $request), 'Detail konversi finger print.');
+    }
+
+    /**
+     * Hasil pencocokan ID mesin
+     *
+     * Semua ID mesin tanpa paging. `result`: auto_registration | saved_mapping | name_mismatch | unknown | ignored |
+     * skipped_no_scan | skipped_not_in_category | skipped_out_of_scope.
+     */
+    public function matches(FingerprintConversion $conversion): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+        $result = $this->matcher->match($conversion);
+
+        return ApiResponse::success(['summary' => $result->summary, 'rows' => $result->rows], 'Hasil pencocokan ID mesin.');
+    }
+
+    /**
+     * Saran karyawan untuk satu ID mesin
+     *
+     * Karyawan kategori konversi yang aktif di periode & dalam cakupan akun, urut kemiripan nama (0–100).
+     */
+    public function suggestions(FingerprintSuggestionRequest $request, FingerprintConversion $conversion): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+        $scanRow = $conversion->scans()->where('machine_id', $request->validated('machine_id'))->first();
+        abort_if($scanRow === null, 404, 'ID mesin tidak ada di file konversi ini.');
+
+        $period = new AttendancePeriod($conversion->period);
+        $inScope = $this->matcher->inScope($conversion, $period);
+        $candidates = MachineIdMappingService::rankCandidates(
+            $inScope->map(fn (PeriodEmployee $item) => $item->employee)->values(),
+            $scanRow->machine_name,
+            $request->validated('search'),
+            fn ($employee) => $this->matcher->employeeSummary($employee, $inScope->get($employee->id)),
+        );
+
+        return ApiResponse::success($candidates, 'Saran karyawan.');
+    }
+
+    /**
+     * Unduh file asli
+     */
+    public function originalFile(FingerprintConversion $conversion): StreamedResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+        $disk = Storage::disk(FingerprintConversionService::disk());
+        abort_unless($disk->exists($conversion->file_path), 404, 'File asli tidak ditemukan.');
+
+        return $disk->download($conversion->file_path, $conversion->file_name);
+    }
+
+    /**
+     * Unduh contoh file "Daftar Catatan"
+     *
+     * File sintetis (ID & nama palsu) dengan tata letak sama seperti ekspor mesin, untuk bulan berjalan.
+     */
+    public function sampleFile(): StreamedResponse
+    {
+        $spreadsheet = FingerprintSampleWorkbook::sample(now()->format('Y-m'));
+
+        return response()->streamDownload(function () use ($spreadsheet) {
+            (new Xlsx($spreadsheet))->save('php://output');
+            $spreadsheet->disconnectWorksheets();
+        }, 'Contoh Daftar Catatan Finger Print.xlsx', [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /** Konversi + raw_preview (20 ID pertama; days = 5 tanggal pertama rentang file) + apply_result. */
+    private function detail(FingerprintConversion $conversion, Request $request): array
+    {
+        $conversion->loadMissing(['subUnit', 'creator', 'applier']);
+        $actionCount = $conversion->status === FingerprintConversionStatus::Draft ? $this->matcher->match($conversion)->actionCount() : 0;
+
+        $dates = [];
+        for ($date = $conversion->file_period_start->copy(); $date->lessThanOrEqualTo($conversion->file_period_end) && count($dates) < self::RAW_PREVIEW_DATES; $date->addDay()) {
+            $dates[] = $date->toDateString();
+        }
+
+        return [
+            ...FingerprintConversionResource::make($conversion)->withActionCount($actionCount)->resolve($request),
+            'raw_preview' => $conversion->scans()->limit(self::RAW_PREVIEW_ROWS)->get()->map(fn ($row) => [
+                'machine_id' => $row->machine_id,
+                'machine_name' => $row->machine_name,
+                'days' => array_map(fn (string $date) => $row->scans[$date] ?? [], $dates),
+            ])->all(),
+            'apply_result' => $conversion->apply_result,
+        ];
+    }
+
+    /** Karyawan kategori itu yang aktif di periode & terlihat akun (KPI saat belum ada konversi). */
+    private function activeEmployees(AttendancePeriod $period, EmployeeCategory $category): int
+    {
+        return $this->attendanceEmployees->forPeriod($period, $category)->count();
+    }
+}

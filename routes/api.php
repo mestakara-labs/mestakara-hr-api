@@ -24,8 +24,10 @@ use App\Http\Controllers\Api\V1\Attendance\AttendanceImportController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceRecordController;
 use App\Http\Controllers\Api\V1\Attendance\AttendanceSummaryController;
 use App\Http\Controllers\Api\V1\Attendance\EmployeeAttendanceController;
+use App\Http\Controllers\Api\V1\Attendance\FingerprintConversionController;
 use App\Http\Controllers\Api\V1\Attendance\FingerprintConversionSettingController;
 use App\Http\Controllers\Api\V1\Attendance\FlaggedAttendanceController;
+use App\Http\Controllers\Api\V1\Attendance\MachineIdMappingController;
 use App\Http\Controllers\Api\V1\Attendance\ManualAttendanceController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeDwController;
 use App\Http\Controllers\Api\V1\Attendance\OvertimeEntryController;
@@ -273,6 +275,23 @@ Route::middleware(['auth:sanctum', 'web-account'])->group(function () {
     // Pengaturan: dilihat absensi.kelola, diubah hanya Superadmin (master.kelola).
     Route::get('/fingerprint-conversion-settings', [FingerprintConversionSettingController::class, 'show'])->middleware('can:absensi.kelola');
     Route::put('/fingerprint-conversion-settings', [FingerprintConversionSettingController::class, 'update'])->middleware('can:master.kelola');
+    // Rute statis (/sample-file, /bulk, /employee-options) didaftarkan SEBELUM /{id}.
+    Route::middleware('can:absensi.kelola')->group(function () {
+        Route::get('/fingerprint-conversions', [FingerprintConversionController::class, 'index']);
+        Route::get('/fingerprint-conversions/sample-file', [FingerprintConversionController::class, 'sampleFile']);
+        Route::post('/fingerprint-conversions', [FingerprintConversionController::class, 'store']);
+        Route::get('/fingerprint-conversions/{conversion}', [FingerprintConversionController::class, 'show']);
+        Route::get('/fingerprint-conversions/{conversion}/matches', [FingerprintConversionController::class, 'matches']);
+        Route::get('/fingerprint-conversions/{conversion}/suggestions', [FingerprintConversionController::class, 'suggestions']);
+        Route::get('/fingerprint-conversions/{conversion}/original-file', [FingerprintConversionController::class, 'originalFile']);
+
+        Route::get('/machine-id-mappings', [MachineIdMappingController::class, 'index']);
+        Route::get('/machine-id-mappings/employee-options', [MachineIdMappingController::class, 'employeeOptions']);
+        Route::post('/machine-id-mappings/bulk', [MachineIdMappingController::class, 'bulk']);
+        Route::put('/machine-id-mappings/{mapping}', [MachineIdMappingController::class, 'update']);
+        Route::delete('/machine-id-mappings/{mapping}', [MachineIdMappingController::class, 'destroy']);
+        Route::get('/machine-id-mappings/{mapping}/history', [MachineIdMappingController::class, 'history']);
+    });
 
     // --- Lembur (manual & DW otomatis) ---------------------------------------------------
     Route::middleware('can:lembur.kelola')->group(function () {

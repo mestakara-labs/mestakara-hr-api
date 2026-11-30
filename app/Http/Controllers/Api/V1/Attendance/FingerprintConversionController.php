@@ -65,18 +65,22 @@ class FingerprintConversionController extends Controller
     /**
      * Riwayat konversi
      *
-     * KPI dihitung dari konversi yang berlaku (diterapkan, atau draf terbaru bila belum ada yang diterapkan).
+     * Tanpa `employee_category` = Casual + Daily Worker (KPI dijumlahkan). KPI per kelompok (kategori + sub unit)
+     * dihitung dari konversi yang berlaku: yang diterapkan, atau draf terbaru bila belum ada yang diterapkan;
+     * active_employees = karyawan aktif kategori itu di periode dalam cakupan akun.
      */
     public function index(FingerprintConversionPeriodRequest $request): JsonResponse
     {
         $period = $request->period();
-        $category = $request->employeeCategory();
+        $categories = $request->optionalCategory() === null
+            ? array_map(fn (string $value) => EmployeeCategory::from($value), EmployeeCategory::dailyWageValues())
+            : [$request->optionalCategory()];
         $page = (int) $request->validated('page', 1);
 
         $all = FingerprintConversion::query()
             ->with(['subUnit', 'creator', 'applier'])
             ->where('period', $period->period)
-            ->where('employee_category', $category)
+            ->whereIn('employee_category', $categories)
             ->when($this->access->isLimited(), fn ($query) => $query->where('sub_unit_id', $this->access->subUnitId))
             ->latest()
             ->orderByDesc('id')
@@ -86,24 +90,35 @@ class FingerprintConversionController extends Controller
             ->filter(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Draft)
             ->mapWithKeys(fn (FingerprintConversion $conversion) => [$conversion->id => $this->matcher->match($conversion)->actionCount()]);
 
-        $current = $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Applied)
-            ?? $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Draft);
-        $currentMatch = $current === null ? null : $this->matcher->match($current);
-        $applied = $all->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Applied);
+        $kpi = [
+            'conversions' => $all->count(),
+            'applied' => $all->where('status', FingerprintConversionStatus::Applied)->count(),
+            'drafts' => $all->where('status', FingerprintConversionStatus::Draft)->count(),
+            'employees_filled' => 0,
+            'active_employees' => array_sum(array_map(fn (EmployeeCategory $category) => $this->activeEmployees($period, $category), $categories)),
+            'mobile_only' => 0,
+            'k_days' => 0,
+            'needs_action' => $actionCounts->filter(fn (int $count) => $count > 0)->count(),
+            'unknown_ids' => 0,
+            'name_mismatches' => 0,
+        ];
+        $groups = $all->groupBy(fn (FingerprintConversion $conversion) => $conversion->employee_category->value.'|'.$conversion->sub_unit_id);
+        foreach ($groups as $group) {
+            $applied = $group->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Applied);
+            $current = $applied ?? $group->first(fn (FingerprintConversion $conversion) => $conversion->status === FingerprintConversionStatus::Draft);
+            if ($current === null) {
+                continue;
+            }
+            $summary = $this->matcher->match($current)->summary;
+            $kpi['employees_filled'] += $applied?->apply_result['employees_filled'] ?? 0;
+            $kpi['k_days'] += $applied?->apply_result['k_days'] ?? 0;
+            $kpi['mobile_only'] += $summary['without_fingerprint']['with_mobile'];
+            $kpi['unknown_ids'] += $summary['unknown_count'];
+            $kpi['name_mismatches'] += $summary['name_mismatch_count'];
+        }
 
         return ApiResponse::success([
-            'kpi' => [
-                'conversions' => $all->count(),
-                'applied' => $all->where('status', FingerprintConversionStatus::Applied)->count(),
-                'drafts' => $all->where('status', FingerprintConversionStatus::Draft)->count(),
-                'employees_filled' => $applied?->apply_result['employees_filled'] ?? 0,
-                'active_employees' => $currentMatch?->inScope->count() ?? $this->activeEmployees($period, $category),
-                'mobile_only' => $currentMatch?->summary['without_fingerprint']['with_mobile'] ?? 0,
-                'k_days' => $applied?->apply_result['k_days'] ?? 0,
-                'needs_action' => $actionCounts->filter(fn (int $count) => $count > 0)->count(),
-                'unknown_ids' => $currentMatch?->summary['unknown_count'] ?? 0,
-                'name_mismatches' => $currentMatch?->summary['name_mismatch_count'] ?? 0,
-            ],
+            'kpi' => $kpi,
             'items' => $all->forPage($page, self::PER_PAGE)
                 ->map(fn (FingerprintConversion $conversion) => FingerprintConversionResource::make($conversion)
                     ->withActionCount($actionCounts->get($conversion->id, 0))

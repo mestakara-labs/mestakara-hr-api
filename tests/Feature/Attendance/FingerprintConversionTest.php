@@ -214,6 +214,25 @@ class FingerprintConversionTest extends TestCase
         $this->getJson("/api/v1/fingerprint-conversions/{$id}/suggestions?machine_id=404")->assertNotFound();
     }
 
+    public function test_history_without_category_lists_casual_and_daily_worker_with_summed_kpi(): void
+    {
+        $this->casual('DEDI DW', '3001', 'Karyawan Daily Worker');
+        $this->uploadFingerprint([['machine_id' => '42', 'machine_name' => 'TIDAK DIKENAL', 'scans' => ['2026-10-02' => ['07:00']]]])->assertCreated();
+        $this->uploadFingerprint([['machine_id' => '43', 'machine_name' => 'TIDAK DIKENAL', 'scans' => ['2026-10-02' => ['07:00']]]], category: 'daily_worker')->assertCreated();
+
+        $this->getJson('/api/v1/fingerprint-conversions?period=2026-10')
+            ->assertOk()
+            ->assertJsonCount(2, 'data.items')
+            ->assertJsonPath('data.kpi.conversions', 2)
+            ->assertJsonPath('data.kpi.active_employees', 3)
+            ->assertJsonPath('data.kpi.unknown_ids', 2)
+            ->assertJsonPath('data.kpi.needs_action', 2);
+
+        $this->getJson('/api/v1/fingerprint-conversions?period=2026-10&employee_category=permanent_pkwt')
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.employee_category.0', 'Kategori karyawan harus Casual atau Daily Worker');
+    }
+
     public function test_history_lists_conversions_with_kpi(): void
     {
         $draft = $this->uploadFingerprint([

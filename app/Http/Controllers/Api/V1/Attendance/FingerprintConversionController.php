@@ -7,6 +7,7 @@ use App\Enums\FingerprintConversionStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Attendance\FingerprintConversionPeriodRequest;
 use App\Http\Requests\Attendance\FingerprintConversionStoreRequest;
+use App\Http\Requests\Attendance\FingerprintPreviewRequest;
 use App\Http\Requests\Attendance\FingerprintSuggestionRequest;
 use App\Http\Resources\Attendance\FingerprintConversionResource;
 use App\Models\FingerprintConversion;
@@ -14,6 +15,7 @@ use App\Services\Attendance\AttendanceEmployees;
 use App\Services\Attendance\AttendancePeriod;
 use App\Services\Attendance\Fingerprint\FingerprintConversionService;
 use App\Services\Attendance\Fingerprint\FingerprintMatcher;
+use App\Services\Attendance\Fingerprint\FingerprintPreview;
 use App\Services\Attendance\Fingerprint\FingerprintSampleWorkbook;
 use App\Services\Attendance\Fingerprint\MachineIdMappingService;
 use App\Services\Attendance\PeriodEmployee;
@@ -34,6 +36,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *   GET  /fingerprint-conversions/{id}                detail (+ raw_preview, apply_result)
  *   GET  /fingerprint-conversions/{id}/matches        hasil pencocokan per ID mesin
  *   GET  /fingerprint-conversions/{id}/suggestions    saran karyawan untuk satu ID mesin
+ *   GET  /fingerprint-conversions/{id}/preview        pratinjau Daftar Hadir (dihitung ulang setiap dibuka)
  *   GET  /fingerprint-conversions/{id}/original-file  file asli
  */
 class FingerprintConversionController extends Controller
@@ -50,6 +53,7 @@ class FingerprintConversionController extends Controller
         private FingerprintMatcher $matcher,
         private SubUnitAccess $access,
         private AttendanceEmployees $attendanceEmployees,
+        private FingerprintPreview $preview,
     ) {}
 
     /**
@@ -167,6 +171,28 @@ class FingerprintConversionController extends Controller
         );
 
         return ApiResponse::success($candidates, 'Saran karyawan.');
+    }
+
+    /**
+     * Pratinjau Daftar Hadir
+     *
+     * Per karyawan tercocokkan × tanggal rentang file. `cells[].flag`: from_mobile | conflict | carried_over |
+     * night_scan_no_schedule | null; `source`: finger_print | import_excel | mobile | supervisor | manual | null (kosong).
+     */
+    public function preview(FingerprintPreviewRequest $request, FingerprintConversion $conversion): JsonResponse
+    {
+        $this->conversions->ensureAccessible($conversion);
+        $result = $this->preview->build($conversion);
+        $page = (int) $request->validated('page', 1);
+        $perPage = (int) $request->validated('per_page', self::PER_PAGE);
+        $rows = FingerprintPreview::page($result, $request->validated(), $page, $perPage);
+
+        return ApiResponse::success([
+            'summary' => $result->summary,
+            'dates' => $result->dates,
+            'rows' => $rows['rows'],
+            'meta' => ['page' => $page, 'per_page' => $perPage, 'total' => $rows['total']],
+        ], 'Pratinjau konversi finger print.');
     }
 
     /**

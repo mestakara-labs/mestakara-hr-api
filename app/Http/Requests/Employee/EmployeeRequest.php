@@ -14,6 +14,7 @@ use App\Models\Employee;
 use App\Support\ImportantEmployeeFields;
 use App\Support\LoginIdentifiers;
 use App\Support\UploadRule;
+use DateTimeInterface;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -32,6 +33,9 @@ use Illuminate\Validation\Validator;
  *
  * Kesalahan di daftar pendidikan / batih dikumpulkan di isian "educations" / "family_members",
  * mis. ["Pendidikan ke-2 (S1): Tahun Lulus harus 4 digit tahun"] — sama dengan front end.
+ *
+ * Ubah oleh akun tanpa ability karyawan.ubah-data-penting (Admin Sub Unit): data penting
+ * (ImportantEmployeeFields) BOLEH tidak dikirim — nilai tersimpan dipakai untuk pemeriksaan & tidak diubah.
  */
 class EmployeeRequest extends FormRequest
 {
@@ -58,7 +62,7 @@ class EmployeeRequest extends FormRequest
     public function rules(): array
     {
         $currentId = $this->route('employee')?->id;
-        $status = EmploymentStatus::tryFrom((string) $this->input('employment_status'));
+        $status = EmploymentStatus::tryFrom((string) $this->inputOrStored('employment_status'));
 
         $rules = [
             'employment_status' => [Rule::in(EmploymentStatus::values())],
@@ -98,6 +102,13 @@ class EmployeeRequest extends FormRequest
             array_unshift($rules[$field], $isRequired ? 'required' : 'nullable');
         }
 
+        // Data penting yang terkunci untuk akun ini boleh tidak dikirim.
+        if ($this->locksImportantFields()) {
+            foreach (array_keys(ImportantEmployeeFields::FIELDS) as $field) {
+                array_unshift($rules[$field], 'sometimes');
+            }
+        }
+
         return $rules;
     }
 
@@ -135,7 +146,7 @@ class EmployeeRequest extends FormRequest
                 $errors = $validator->errors();
 
                 $birthDate = $this->input('birth_date');
-                $hireDate = $this->input('hire_date');
+                $hireDate = $this->inputOrStored('hire_date');
                 if ($birthDate && $hireDate && ! $errors->has('birth_date') && $hireDate <= $birthDate) {
                     $errors->add('hire_date', 'Tanggal Masuk harus setelah Tanggal Lahir');
                 }
@@ -182,6 +193,28 @@ class EmployeeRequest extends FormRequest
             'nik' => $this->filled('nik') ? (string) $this->input('nik') : null,
             'registration_number' => $this->filled('registration_number') ? (string) $this->input('registration_number') : null,
         ], $employee?->user()->value('id'));
+    }
+
+    /** Ubah karyawan oleh akun tanpa ability karyawan.ubah-data-penting (data penting terkunci)? */
+    private function locksImportantFields(): bool
+    {
+        return $this->route('employee') !== null && $this->user()?->hasAbility(Ability::EmployeeEditImportant) === false;
+    }
+
+    /** Isian yang dikirim; data penting yang tidak dikirim (terkunci) memakai nilai tersimpan. */
+    private function inputOrStored(string $field): ?string
+    {
+        if ($this->has($field) || ! $this->locksImportantFields() || ! array_key_exists($field, ImportantEmployeeFields::FIELDS)) {
+            $value = $this->input($field);
+
+            return $value === null ? null : (string) $value;
+        }
+
+        /** @var Employee $employee */
+        $employee = $this->route('employee');
+        $value = $employee->getAttribute($field);
+
+        return $value instanceof DateTimeInterface ? $value->format('Y-m-d') : ($value === null ? null : (string) $value);
     }
 
     /**

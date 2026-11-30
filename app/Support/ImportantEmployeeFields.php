@@ -8,8 +8,9 @@ use DateTimeInterface;
 /**
  * DATA PENTING karyawan: hanya boleh diubah akun dengan ability karyawan.ubah-data-penting (Admin SDM).
  *
- * Admin Sub Unit tetap boleh MENGIRIM isian ini (front end mengirim seluruh isi form), asalkan nilainya SAMA dengan
- * yang tersimpan. Nilai yang berbeda ditolak 422 per isian, mis. {"nik": ["Hanya Superadmin yang dapat mengubah NIK"]}.
+ * Admin Sub Unit boleh TIDAK MENGIRIM isian ini saat mengubah karyawan (nilai tersimpan tetap), atau mengirimnya
+ * asalkan nilainya SAMA dengan yang tersimpan. Nilai yang berbeda ditolak 422 per isian,
+ * mis. {"nik": ["Hanya Superadmin yang dapat mengubah NIK"]}.
  * Rekening bank, cost center, dan skema upah punya endpoint sendiri yang sudah ditolak 403.
  */
 class ImportantEmployeeFields

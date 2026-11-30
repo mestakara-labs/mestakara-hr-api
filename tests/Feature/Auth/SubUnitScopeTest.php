@@ -139,6 +139,24 @@ class SubUnitScopeTest extends TestCase
             ->assertOk();
     }
 
+    public function test_sub_unit_admin_may_leave_out_locked_important_fields(): void
+    {
+        $this->actingAsAdminOf($this->gunungMas, $this->ani);
+        $form = array_diff_key($this->form(['address' => 'Jl. Kebun']), array_flip(['nik', 'registration_number', 'employment_status', 'hire_date']));
+
+        // Form tanpa data penting (terkunci di front end): tetap tersimpan, data penting tidak berubah.
+        $this->put("/api/v1/employees/{$this->ani->id}", $form, ['Accept' => 'application/json'])->assertOk();
+
+        $ani = $this->ani->refresh();
+        $this->assertSame('Jl. Kebun', $ani->address);
+        $this->assertSame(['20230001', '7001', 'Karyawan Tetap', '2015-01-02'], [$ani->nik, $ani->registration_number, $ani->employment_status, $ani->hire_date->toDateString()]);
+
+        // Tanggal Masuk tersimpan tetap diperiksa terhadap Tanggal Lahir.
+        $this->put("/api/v1/employees/{$this->ani->id}", [...$form, 'birth_date' => '2016-01-01'], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.hire_date.0', 'Tanggal Masuk harus setelah Tanggal Lahir');
+    }
+
     private function employeeIn(SubUnit $subUnit, string $name, array $attributes = []): Employee
     {
         $employee = Employee::factory()->active()->create(['name' => $name, ...$attributes]);

@@ -4,6 +4,7 @@ namespace Tests\Feature\Attendance;
 
 use App\Enums\PayrollPeriodStatus;
 use App\Models\Employee;
+use App\Models\MobileNotification;
 use App\Models\OvertimeEntry;
 use App\Models\PayrollPeriod;
 use App\Models\Position;
@@ -65,6 +66,37 @@ class OvertimeEntryManualTest extends TestCase
         $this->postJson('/api/v1/overtime-entries', $this->payload(['date' => '2026-09-30']))
             ->assertUnprocessable()
             ->assertJsonPath('errors.date.0', 'Tanggal di luar periode Oktober 2026');
+    }
+
+    public function test_create_overlapping_same_type_from_another_source_replaces_it(): void
+    {
+        User::factory()->create(['employee_id' => $this->ani->id, 'is_active' => true]);
+        $excel = $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:00');
+        $mobile = $this->storeOvertime($this->ani, '2026-10-06', '19:00', '20:00', 'reguler', 'mobile');
+
+        $this->postJson('/api/v1/overtime-entries', $this->payload(['date' => '2026-10-06', 'start_time' => '18:00', 'end_time' => '20:00']))
+            ->assertCreated()
+            ->assertJsonPath('data.source', 'manual');
+
+        // Excel & mobile yang tumpang tindih jadi referensi (tidak dihapus, tidak dihitung).
+        foreach ([$excel, $mobile] as $old) {
+            $old = OvertimeEntry::withReplaced()->findOrFail($old->id);
+            $this->assertTrue($old->isReplaced());
+            $this->assertSame('manual', $old->replaced_by_source->value);
+        }
+        $this->assertSame(['18:00'], OvertimeEntry::query()->pluck('start_time')->map(fn (string $time) => substr($time, 0, 5))->all());
+        // Karyawan diberi tahu lembur mobilenya disesuaikan admin.
+        $this->assertSame(1, MobileNotification::query()->where('type', 'overtime_adjusted')->count());
+    }
+
+    public function test_create_overlapping_manual_entry_of_the_same_type_is_still_rejected(): void
+    {
+        $this->storeOvertime($this->ani, '2026-10-06', '17:00', '19:00', 'reguler', 'manual');
+
+        $this->postJson('/api/v1/overtime-entries', $this->payload(['date' => '2026-10-06', 'start_time' => '18:00', 'end_time' => '20:00']))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.start_time.0', 'Tumpang tindih dengan Lembur Reguler 17:00–19:00');
+        $this->assertSame(0, OvertimeEntry::onlyReplaced()->count());
     }
 
     public function test_update_turns_excel_or_recommendation_row_into_manual_with_last_editor(): void

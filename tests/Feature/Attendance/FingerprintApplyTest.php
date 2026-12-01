@@ -8,6 +8,7 @@ use App\Enums\AuditEntity;
 use App\Enums\FingerprintConversionStatus;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDayReference;
 use App\Models\AuditLog;
 use App\Models\Employee;
 use App\Models\FingerprintConversion;
@@ -23,7 +24,7 @@ use Tests\TestCase;
 
 /**
  * Terapkan & batalkan penerapan Konversi Finger Print: penulisan ke Daftar Hadir (sumber finger_print), hari yang
- * tidak ditimpa, konversi lama digantikan, pemulihan isi sebelumnya, konversi lama aktif kembali, periode dikunci,
+ * diganti bila ada scan (referensi), konversi lama digantikan, pemulihan isi sebelumnya, konversi lama aktif kembali, periode dikunci,
  * dan Log Audit.
  */
 class FingerprintApplyTest extends TestCase
@@ -41,11 +42,12 @@ class FingerprintApplyTest extends TestCase
         $this->ani = $this->casual('ANI SURYANI', '1218');
     }
 
-    public function test_apply_writes_the_preview_and_keeps_stronger_sources(): void
+    public function test_apply_writes_the_preview_and_replaces_other_sources_on_scanned_days(): void
     {
         $this->storeCode($this->ani, '2026-10-03', 'K');                              // Excel K tanpa scan -> dikosongkan
         $this->storeCode($this->ani, '2026-10-04', 'S');                              // Excel S tanpa scan -> dibiarkan
-        $this->storeCode($this->ani, '2026-10-06', 'S', AttendanceSource::Manual);    // manual -> tidak ditimpa
+        $this->storeCode($this->ani, '2026-10-06', 'S', AttendanceSource::Manual);    // manual + scan -> diganti K
+        $this->storeCode($this->ani, '2026-10-07', 'K', AttendanceSource::Mobile);    // mobile K tanpa scan -> dibiarkan (from_mobile)
         $group = $this->workGroupWithSchedule(SubUnit::factory()->create(), [$this->ani], ['2026-10-09']);
         $this->scheduleDay($group, $group->members()->sole(), '2026-10-08', null);    // libur -> L
 
@@ -55,7 +57,7 @@ class FingerprintApplyTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.employees_filled', 1)
             ->assertJsonPath('data.active_employees', 1)
-            ->assertJsonPath('data.k_days', 1)
+            ->assertJsonPath('data.k_days', 3)
             ->assertJsonPath('data.kept_days', 1)
             ->assertJsonPath('data.conflict_count', 1)
             ->assertJsonPath('data.unknown_id_count', 0)
@@ -63,19 +65,23 @@ class FingerprintApplyTest extends TestCase
             ->assertJsonPath('data.applied_by.name', 'Admin SDM');
 
         $this->assertSame(
-            ['2026-10-02' => 'K finger_print', '2026-10-04' => 'S import_excel', '2026-10-06' => 'S manual', '2026-10-08' => 'L finger_print'],
+            ['2026-10-02' => 'K finger_print', '2026-10-04' => 'S import_excel', '2026-10-06' => 'K finger_print', '2026-10-07' => 'K mobile', '2026-10-08' => 'L finger_print'],
             $this->days(),
         );
+        // Isi yang diganti jadi referensi: koreksi manual (tgl 6) & Excel K yang dikosongkan (tgl 3).
+        $this->assertSame(['03 import_excel K', '06 manual S'], AttendanceDayReference::query()->orderBy('date')->get()
+            ->map(fn (AttendanceDayReference $reference) => $reference->date->format('d').' '.$reference->source->value.' '.$reference->status_code->value)->all());
+        $this->assertSame([$id], AttendanceDayReference::query()->distinct()->pluck('replaced_by_conversion_id')->all());
         $this->assertSame($id, AttendanceDay::query()->whereDate('date', '2026-10-02')->value('fingerprint_conversion_id'));
 
         $conversion = FingerprintConversion::findOrFail($id);
         $this->assertSame(FingerprintConversionStatus::Applied, $conversion->status);
         $this->assertSame(['night_shift_carry_over' => true], $conversion->rules_snapshot);
-        $this->assertSame(3, $conversion->days()->count());   // 02 dibuat, 03 dihapus, 08 dibuat
+        $this->assertSame(4, $conversion->days()->count());   // 02 dibuat, 03 dihapus, 06 diubah, 08 dibuat
         $this->getJson("/api/v1/fingerprint-conversions/{$id}")
             ->assertJsonPath('data.status', 'applied')
-            ->assertJsonPath('data.apply_result.k_days', 1)
-            ->assertJsonPath('data.k_days', 1);
+            ->assertJsonPath('data.apply_result.k_days', 3)
+            ->assertJsonPath('data.k_days', 3);
         $this->assertTrue(AuditLog::query()->where('entity_type', AuditEntity::FingerprintConversion)->where('action', AuditAction::Applied)->exists());
 
         $this->postJson("/api/v1/fingerprint-conversions/{$id}/apply")
@@ -107,6 +113,24 @@ class FingerprintApplyTest extends TestCase
         $this->assertSame(FingerprintConversionStatus::Applied, FingerprintConversion::findOrFail($first)->status);
         $this->assertSame(FingerprintConversionStatus::Draft, FingerprintConversion::findOrFail($second)->status);
         $this->assertSame(0, FingerprintConversion::findOrFail($second)->days()->count());
+    }
+
+    public function test_cancel_restores_replaced_mobile_and_manual_days_and_removes_their_references(): void
+    {
+        $this->storeCode($this->ani, '2026-10-02', 'S', AttendanceSource::Manual);
+        $this->storeCode($this->ani, '2026-10-03', 'I', AttendanceSource::Mobile);
+        $id = $this->convert(['2026-10-02' => ['07:00'], '2026-10-03' => ['07:00']]);
+        $this->postJson("/api/v1/fingerprint-conversions/{$id}/apply")->assertOk()->assertJsonPath('data.conflict_count', 2);
+        $this->assertSame(['2026-10-02' => 'K finger_print', '2026-10-03' => 'K finger_print'], $this->days());
+        $this->assertSame(2, AttendanceDayReference::count());
+
+        $this->postJson("/api/v1/fingerprint-conversions/{$id}/cancel-apply")
+            ->assertOk()
+            ->assertJsonPath('data.restored_days', 2)
+            ->assertJsonPath('data.skipped_days', 0);
+
+        $this->assertSame(['2026-10-02' => 'S manual', '2026-10-03' => 'I mobile'], $this->days());
+        $this->assertSame(0, AttendanceDayReference::count());
     }
 
     public function test_cancel_skips_days_changed_by_another_source_after_apply(): void

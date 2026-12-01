@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
+ * ARSIP: sejak 1 Des 2026 unggahan mengganti data sumber lain (lihat attendance_day_references) dan tabel ini tidak diisi lagi.
  * Satu KONFLIK unggahan Excel (tabel attendance_import_conflicts, detail attendance_import_batches):
  * tanggal yang tidak ditimpa karena tersimpan dari sumber yang lebih kuat (mobile / manual) dan isinya berbeda.
  * Nilai berupa kode absensi (daftar hadir) atau rentang jam "17:00–19:00" (lembur).

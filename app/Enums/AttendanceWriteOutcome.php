@@ -16,8 +16,6 @@ enum AttendanceWriteOutcome: string
     case Deleted = 'Dihapus';
     /** Isinya sama dengan yang tersimpan */
     case Unchanged = 'Tidak Berubah';
-    /** Tanggal itu bersumber lebih kuat dan isinya berbeda: TIDAK ditimpa */
-    case Conflict = 'Konflik';
     /** Periode upahnya sudah dikunci */
     case Locked = 'Dikunci';
 }

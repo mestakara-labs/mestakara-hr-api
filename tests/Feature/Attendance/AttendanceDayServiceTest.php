@@ -6,6 +6,7 @@ use App\Enums\AttendanceSource;
 use App\Enums\AttendanceWriteOutcome;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDayReference;
 use App\Models\Employee;
 use App\Models\FingerprintConversion;
 use App\Models\OvertimeEntry;
@@ -85,15 +86,49 @@ class AttendanceDayServiceTest extends TestCase
         $this->assertSame(AttendanceSource::Manual, AttendanceDay::sole()->source);
     }
 
-    public function test_weaker_source_with_different_content_is_a_conflict_and_does_not_overwrite(): void
+    public function test_last_write_wins_from_any_source_and_keeps_the_replaced_data_as_reference(): void
     {
         $this->write(['status_code' => 'K'], AttendanceSource::Mobile);
 
-        $this->assertSame(AttendanceWriteOutcome::Conflict, $this->write(['status_code' => 'M'], AttendanceSource::ImportExcel));
+        // Excel sesudah mobile: mengganti; isi mobile jadi referensi.
+        $this->assertSame(AttendanceWriteOutcome::Updated, $this->write(['status_code' => 'M'], AttendanceSource::ImportExcel));
         $this->write(['status_code' => 'I'], AttendanceSource::Manual);
-        $this->assertSame(AttendanceWriteOutcome::Conflict, $this->write(['status_code' => 'K'], AttendanceSource::Mobile));
+        // Mobile sesudah koreksi manual: tetap mengganti (tidak ada lagi prioritas).
+        $this->assertSame(AttendanceWriteOutcome::Updated, $this->write(['status_code' => 'S'], AttendanceSource::Mobile));
 
-        $this->assertSame('I', AttendanceDay::sole()->status_code->value);
+        $this->assertSame(['S', AttendanceSource::Mobile], [AttendanceDay::sole()->status_code->value, AttendanceDay::sole()->source]);
+        $references = AttendanceDayReference::query()->orderBy('source')->get()
+            ->map(fn (AttendanceDayReference $reference) => [$reference->source->value, $reference->status_code->value, $reference->replaced_by_source->value])
+            ->all();
+        $this->assertSame([
+            ['import_excel', 'M', 'manual'],
+            ['manual', 'I', 'mobile'],
+            ['mobile', 'K', 'import_excel'],
+        ], $references);
+    }
+
+    public function test_same_source_or_same_code_does_not_create_a_reference(): void
+    {
+        $this->write(['status_code' => 'K'], AttendanceSource::ImportExcel);
+        $this->write(['status_code' => 'M'], AttendanceSource::ImportExcel);
+        $this->assertSame(AttendanceWriteOutcome::Unchanged, $this->write(['status_code' => 'M'], AttendanceSource::Manual));
+
+        $this->assertSame(0, AttendanceDayReference::count());
+        $this->assertSame(AttendanceSource::ImportExcel, AttendanceDay::sole()->source);
+    }
+
+    public function test_clearing_a_day_from_another_source_keeps_a_reference_and_newer_reference_overwrites_older(): void
+    {
+        $this->write(['status_code' => 'K'], AttendanceSource::Mobile);
+        $this->assertSame(AttendanceWriteOutcome::Deleted, $this->service->clear($this->employee->id, '2026-10-01', AttendanceSource::ImportExcel));
+        $this->assertSame(0, AttendanceDay::count());
+
+        $this->write(['status_code' => 'S'], AttendanceSource::Mobile);
+        $this->write(['status_code' => 'I'], AttendanceSource::Manual);
+
+        $reference = AttendanceDayReference::sole();
+        $this->assertSame([AttendanceSource::Mobile, 'S', AttendanceSource::Manual], [$reference->source, $reference->status_code->value, $reference->replaced_by_source]);
+        $this->assertSame('S', $reference->values['status_code']);
     }
 
     public function test_locked_period_rejects_changes_from_any_source(): void
@@ -151,7 +186,7 @@ class AttendanceDayServiceTest extends TestCase
         $this->assertSame([], $summary[$other->id]['regular_overtime']);
     }
 
-    public function test_finger_print_and_excel_replace_each_other_and_mobile_wins_over_both(): void
+    public function test_finger_print_excel_and_mobile_replace_each_other(): void
     {
         $conversion = FingerprintConversion::factory()->create();
         $this->write(['status_code' => 'S'], AttendanceSource::ImportExcel);
@@ -170,8 +205,9 @@ class AttendanceDayServiceTest extends TestCase
         $this->assertSame(AttendanceWriteOutcome::Updated, $this->write(['status_code' => 'I'], AttendanceSource::ImportExcel));
         $this->assertNull(AttendanceDay::sole()->fingerprint_conversion_id);
 
+        // Finger print sesudah mobile: mengganti (data terakhir berlaku).
         $this->write(['status_code' => 'K'], AttendanceSource::Mobile);
-        $this->assertSame(AttendanceWriteOutcome::Conflict, $this->write(['status_code' => 'L'], AttendanceSource::FingerPrint));
+        $this->assertSame(AttendanceWriteOutcome::Updated, $this->write(['status_code' => 'L'], AttendanceSource::FingerPrint));
     }
 
     private function write(array $values, AttendanceSource $source): AttendanceWriteOutcome

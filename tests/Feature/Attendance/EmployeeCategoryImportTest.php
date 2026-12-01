@@ -300,7 +300,7 @@ class EmployeeCategoryImportTest extends TestCase
         $this->assertSame(['Tono'], array_column($items, 'name'));
         $this->assertSame('0012345', $items[0]['nik']);
         $this->assertSame([0], array_values(array_unique($items[0]['codes'])));
-        $this->assertSame([0, 0, []], [$items[0]['blank_days'], $items[0]['conflict_count'], $items[0]['warnings']]);
+        $this->assertSame([0, 0, []], [$items[0]['blank_days'], $items[0]['replaced_count'], $items[0]['warnings']]);
         $this->assertSame(120, $items[0]['regular_overtime']['minutes']);
 
         $list = $this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=permanent_pkwt')->assertOk()->json('data');

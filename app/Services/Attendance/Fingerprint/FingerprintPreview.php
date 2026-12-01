@@ -33,7 +33,10 @@ use Illuminate\Support\Collection;
  *      a. hari bersumber import_excel berkode selain K (I, S, C, DW, L, M) -> dibiarkan;
  *      b. Jadwal Kerja hari itu libur (SEMUA barisnya tanpa shift) -> L;
  *      c. selain itu -> kosong (hari import_excel K / finger_print dikosongkan).
- * 4. Hari bersumber mobile / atasan / manual TIDAK ditimpa: tampil apa adanya; isi berbeda = conflict.
+ * 4. Hari bersumber mobile / atasan / pengajuan / manual (data terakhir berlaku, 1 Des 2026):
+ *      - ada scan & kode lain -> DIGANTI K (flag conflict, sumber finger_print); isi lama jadi referensi;
+ *      - ada scan & sudah K, atau tanpa scan -> dibiarkan (mesin tidak punya data lain hari itu);
+ *      - flag from_mobile = sudah K dari mobile / atasan (dibiarkan).
  * 5. Tanggal karyawan tidak aktif: tidak disentuh.
  */
 class FingerprintPreview
@@ -225,15 +228,17 @@ class FingerprintPreview
             default => null,
         };
 
-        // Sumber lebih kuat (mobile / atasan / manual): tidak ditimpa.
-        if ($day !== null && $day->source->priority() > AttendanceSource::FingerPrint->priority()) {
-            $cell['flag'] = match (true) {
-                $desired !== null && $desired !== $existingCode => self::FLAG_CONFLICT,
-                in_array($day->source, [AttendanceSource::Mobile, AttendanceSource::Supervisor], true) => self::FLAG_FROM_MOBILE,
-                default => null,
-            };
+        // Mobile / atasan / pengajuan / manual: hanya scan yang mengganti (menjadi K); tanpa scan dibiarkan.
+        if ($day !== null && in_array($day->source, [AttendanceSource::Mobile, AttendanceSource::Supervisor, AttendanceSource::Manual], true)) {
+            if (! $hasScan || $existingCode === AttendanceCode::Work->value) {
+                $fromMobile = $existingCode === AttendanceCode::Work->value
+                    && in_array($day->source, [AttendanceSource::Mobile, AttendanceSource::Supervisor], true);
+                $cell['flag'] = $fromMobile ? self::FLAG_FROM_MOBILE : null;
 
-            return [$cell, null];
+                return [$cell, null];
+            }
+
+            return [[...$cell, 'code' => AttendanceCode::Work->value, 'source' => AttendanceSource::FingerPrint->value, 'flag' => self::FLAG_CONFLICT], AttendanceCode::Work->value];
         }
 
         if ($keepsExcel) {

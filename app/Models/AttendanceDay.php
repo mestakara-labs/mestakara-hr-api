@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /**
  * Absensi SATU karyawan pada SATU tanggal (tabel attendance_days) = dasar perhitungan upah.
  * Hanya kode K yang dibayar. Jangan tulis langsung: pakai App\Services\Attendance\AttendanceDayService
- * (aturan prioritas sumber dan penguncian periode). Hanya data terakhir yang disimpan (updated_by, updated_at).
+ * (data terakhir berlaku + referensi, penguncian periode). Hanya data terakhir yang disimpan (updated_by, updated_at).
  */
 #[Fillable([
     'employee_id', 'date', 'status_code', 'clock_in_at', 'clock_out_at', 'worked_minutes', 'late_minutes',

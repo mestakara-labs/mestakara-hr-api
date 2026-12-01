@@ -121,9 +121,10 @@ class SelfServiceRequest extends Model
         return $this->belongsTo(AttendanceEvent::class, 'clock_out_event_id');
     }
 
+    /** Lembur hasil persetujuan, termasuk yang sudah diganti data dari sumber lain (OvertimeEntry::isReplaced). */
     public function overtimeEntry(): BelongsTo
     {
-        return $this->belongsTo(OvertimeEntry::class);
+        return $this->belongsTo(OvertimeEntry::class)->withoutGlobalScope(OvertimeEntry::ACTIVE_SCOPE);
     }
 
     public function files(): BelongsToMany

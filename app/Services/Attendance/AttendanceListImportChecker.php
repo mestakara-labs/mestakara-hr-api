@@ -12,14 +12,18 @@ use Illuminate\Support\Carbon;
 
 /**
  * MEMERIKSA file DAFTAR HADIR (tanpa menyimpan). Hasilnya per baris: status "benar" / "peringatan" / "salah",
- * errors, warnings, conflicts; ditambah RENCANA perubahan per tanggal yang dipakai AttendanceImportService.
+ * errors, warnings, replacements; ditambah RENCANA perubahan per tanggal yang dipakai AttendanceImportService.
  *
  *   SALAH       No. Registrasi tidak ada / bukan Casual-DW / kategori lain (unggah di tab kategorinya) / tidak aktif
  *               dalam periode; kode di luar daftar; kode DW untuk Daily Worker; kode pada tanggal ketika karyawan tidak
  *               aktif; baris kembar (karyawan sama)
  *   PERINGATAN  jumlah K melebihi batas hari skema upah; karyawan aktif yang tidak ada di file
  *               (data unggahannya ikut dikosongkan)
- *   KONFLIK     tanggal tersimpan dari mobile / manual yang kodenya berbeda dengan file -> tidak ditimpa
+ *
+ * PENGGANTIAN (replacements, bukan peringatan): untuk karyawan yang ADA di file, isi file (kode, atau kosong) MENGGANTI
+ * data sumber apa pun (finger print, mobile, atasan, manual). Tanggal yang kodenya berbeda dan bersumber selain
+ * import_excel dilaporkan sebagai penggantian; data lama disimpan sebagai referensi saat disimpan. Kode sama = tidak
+ * berubah (sumber tetap). Excel lama -> Excel baru bukan penggantian.
  *
  * Admin Sub Unit (lihat OutsideSubUnit): baris karyawan sub unit lain berstatus "salah" tetapi TIDAK menggagalkan
  * unggahan (baris lain tetap disimpan); kode pada tanggal di luar masa tugas di sub unitnya diabaikan; karyawan yang
@@ -35,7 +39,7 @@ class AttendanceListImportChecker
 
     /**
      * @param  list<array{row: int, employee_id: ?string, registration_number: ?string, name: ?string, codes: array<string, ?string>}>  $fileRows
-     * @return array{rows: list<array>, summary: array<string, int>, changes: list<array{employee_id: string, date: string, code: ?string, action: string}>, conflicts: list<array>, unchanged: int}
+     * @return array{rows: list<array>, summary: array<string, int>, changes: list<array{employee_id: string, date: string, code: ?string, action: string}>, replacements: int, unchanged: int}
      */
     public function check(AttendancePeriod $period, EmployeeCategory $category, array $fileRows): array
     {
@@ -48,7 +52,7 @@ class AttendanceListImportChecker
 
         $rows = [];
         $changes = [];
-        $conflicts = [];
+        $replacements = 0;
         $unchanged = 0;
         $seen = [];
 
@@ -94,7 +98,7 @@ class AttendanceListImportChecker
                 if ($capDays !== null && $workDays > $capDays) {
                     $this->warning($result, 'K', "Jumlah K ({$workDays}) melebihi batas {$capDays} hari pada skema upah");
                 }
-                $unchanged += $this->plan($result, $item->employee->id, $codes, $stored[$item->employee->id] ?? [], $changes, $conflicts);
+                $unchanged += $this->plan($result, $item->employee->id, $codes, $stored[$item->employee->id] ?? [], $changes, $replacements);
             }
 
             $rows[] = $this->finish($result);
@@ -122,14 +126,14 @@ class AttendanceListImportChecker
                 'total_rows' => count($fileRows),
                 'invalid' => count(array_filter($rows, fn (array $row) => $row['status'] === 'salah')),
                 'warnings' => count(array_filter($rows, fn (array $row) => $row['warnings'] !== [])),
-                'conflicts' => count($conflicts),
+                'replacements' => $replacements,
                 'will_create' => count(array_filter($changes, fn (array $change) => $change['action'] === 'create')),
                 'will_update' => count(array_filter($changes, fn (array $change) => $change['action'] === 'update')),
                 'will_delete' => count(array_filter($changes, fn (array $change) => $change['code'] === null)),
                 'unchanged' => $unchanged,
             ],
             'changes' => $changes,
-            'conflicts' => $conflicts,
+            'replacements' => $replacements,
             'unchanged' => $unchanged,
         ];
     }
@@ -189,12 +193,12 @@ class AttendanceListImportChecker
     }
 
     /**
-     * Bandingkan file dengan yang tersimpan, isi rencana perubahan & konflik. Hasilnya jumlah tanggal yang tidak berubah.
+     * Bandingkan file dengan yang tersimpan, isi rencana perubahan & penggantian. Hasilnya jumlah tanggal yang tidak berubah.
      *
      * @param  array<string, ?string>  $codes
      * @param  array<string, array{code: string, source: string}>  $stored
      */
-    private function plan(array &$result, string $employeeId, array $codes, array $stored, array &$changes, array &$conflicts): int
+    private function plan(array &$result, string $employeeId, array $codes, array $stored, array &$changes, int &$replacements): int
     {
         $unchanged = 0;
         foreach ($codes as $date => $code) {
@@ -209,11 +213,8 @@ class AttendanceListImportChecker
                 continue;
             }
             if ($current !== null && $current['source'] !== AttendanceSource::ImportExcel->value) {
-                $conflict = ['date' => $date, 'current_code' => $current['code'], 'current_source' => $current['source'], 'file_code' => $code];
-                $result['conflicts'][] = $conflict;
-                $conflicts[] = ['employee_id' => $employeeId, ...$conflict];
-
-                continue;
+                $result['replacements'][] = ['date' => $date, 'current_source' => $current['source'], 'current_value' => $current['code'], 'file_value' => $code];
+                $replacements++;
             }
 
             $changes[] = [
@@ -246,7 +247,7 @@ class AttendanceListImportChecker
     {
         return [
             'row' => $row, 'employee_id' => null, 'registration_number' => $registrationNumber, 'name' => $name,
-            'status' => 'benar', 'errors' => [], 'warnings' => [], 'conflicts' => [], 'outside_sub_unit' => false,
+            'status' => 'benar', 'errors' => [], 'warnings' => [], 'replacements' => [], 'outside_sub_unit' => false,
         ];
     }
 
@@ -264,7 +265,7 @@ class AttendanceListImportChecker
     {
         $result['status'] = match (true) {
             $result['errors'] !== [] => 'salah',
-            $result['warnings'] !== [] || $result['conflicts'] !== [] => 'peringatan',
+            $result['warnings'] !== [] => 'peringatan',
             default => 'benar',
         };
 

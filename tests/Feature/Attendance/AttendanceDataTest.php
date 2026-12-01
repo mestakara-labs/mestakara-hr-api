@@ -177,7 +177,7 @@ class AttendanceDataTest extends TestCase
             ->assertJsonMissingPath('data.changes');
     }
 
-    public function test_manual_correction_wins_over_import_and_keeps_last_editor(): void
+    public function test_manual_correction_and_later_upload_both_replace_and_keep_references(): void
     {
         $this->storeCode($this->ani, '2026-10-05', 'K');
         $url = "/api/v1/employees/{$this->ani->id}/attendance";
@@ -193,11 +193,24 @@ class AttendanceDataTest extends TestCase
             ->assertJsonPath('data.days.4.updated_by.sub_unit_name', null);
         $this->assertNotNull($response->json('data.days.4.updated_at'));
 
-        // Impor Excel berikutnya tidak menimpa koreksi manual.
+        // Unggah Excel berikutnya MENGGANTI koreksi manual (data terakhir berlaku); koreksi manual jadi referensi.
         $spreadsheet = $this->template('daftar_hadir');
         $this->setCodes($spreadsheet, $this->ani, [5 => 'K']);
-        $this->import($spreadsheet, 'daftar_hadir')->assertCreated()->assertJsonPath('data.summary.conflicts', 1);
-        $this->assertSame('S', AttendanceDay::sole()->status_code->value);
+        $this->import($spreadsheet, 'daftar_hadir')->assertCreated()
+            ->assertJsonPath('data.summary.replaced', 1)
+            ->assertJsonPath('data.batch.replaced_count', 1);
+        $this->assertSame(['K', AttendanceSource::ImportExcel], [AttendanceDay::sole()->status_code->value, AttendanceDay::sole()->source]);
+        $detail = $this->getJson("{$url}?period=2026-10")->assertOk()
+            ->assertJsonPath('data.days.4.source', 'import_excel')
+            ->assertJsonCount(0, 'data.days.5.references');
+        // Satu per sumber lama: koreksi manual (diganti unggahan) & Excel awal (diganti koreksi manual).
+        $references = collect($detail->json('data.days.4.references'))->keyBy('source');
+        $this->assertSame(['import_excel', 'manual'], $references->keys()->sort()->values()->all());
+        $this->assertSame('S', $references['manual']['status_code']);
+        $this->assertSame('Admin SDM', $references['manual']['recorded_by']['name']);
+        $this->assertSame('K', $references['import_excel']['status_code']);
+        $this->assertNotNull($references['manual']['recorded_at']);
+        $this->assertNotNull($references['manual']['replaced_at']);
 
         // status_code null = kosongkan.
         $this->putJson($url, ['date' => '2026-10-05', 'status_code' => null])

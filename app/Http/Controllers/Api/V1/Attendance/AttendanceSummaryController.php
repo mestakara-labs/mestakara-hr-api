@@ -20,7 +20,7 @@ class AttendanceSummaryController extends Controller
     /**
      * Ringkasan daftar hadir
      *
-     * Per karyawan: jumlah kode, hari aktif tanpa kode, total lembur reguler & DW, jumlah konflik, peringatan.
+     * Per karyawan: jumlah kode, hari aktif tanpa kode, total lembur reguler & DW, jumlah tanggal berreferensi (replaced_count), peringatan.
      */
     public function __invoke(AttendanceSummaryRequest $request, AttendanceOverview $overview): JsonResponse
     {

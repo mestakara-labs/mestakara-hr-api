@@ -13,7 +13,6 @@ use App\Enums\OvertimeSource;
 use App\Enums\OvertimeType;
 use App\Models\AttendanceDay;
 use App\Models\AttendanceImportBatch;
-use App\Models\AttendanceImportConflict;
 use App\Models\Employee;
 use App\Models\Holiday;
 use App\Models\OvertimeEntry;
@@ -35,8 +34,10 @@ use Illuminate\Support\Facades\DB;
  *               batch lama jenis & kategori itu -> "diganti", batch baru -> "aktif", lalu
  *               daftar hadir: setiap tanggal ditulis / dikosongkan lewat AttendanceDayService (sumber import_excel)
  *               lembur:       lembur jenis itu bersumber import_excel milik karyawan kategori itu di periode itu
- *                             diganti isi file
- *               konflik dengan data mobile / manual disimpan di attendance_import_conflicts
+ *                             diganti isi file; lembur jenis itu dari mobile / manual milik karyawan yang ADA di file
+ *                             ditandai diganti (referensi, lihat OvertimeImportChecker)
+ *               Isi file MENGGANTI data sumber apa pun untuk karyawan di file; data lama jadi referensi
+ *               (replaced_count). attendance_import_conflicts tidak diisi lagi.
  */
 class AttendanceImportService
 {
@@ -142,7 +143,7 @@ class AttendanceImportService
     }
 
     /**
-     * Simpan unggahan. Hasilnya batch baru + ringkasan { created, updated, deleted, unchanged, conflicts }.
+     * Simpan unggahan. Hasilnya batch baru + ringkasan { created, updated, deleted, unchanged, replaced }.
      *
      * @return array{batch: AttendanceImportBatch, summary: array<string, int>}
      */
@@ -177,37 +178,26 @@ class AttendanceImportService
                 ? $this->applyAttendanceList($batch, $result)
                 : $this->applyOvertime($batch, $period, $type, $category, $result);
 
-            foreach ($result['conflicts'] as $conflict) {
-                AttendanceImportConflict::create([
-                    'import_batch_id' => $batch->id,
-                    'employee_id' => $conflict['employee_id'],
-                    'date' => $conflict['date'],
-                    'current_value' => $conflict['current_code'],
-                    'current_source' => $conflict['current_source'],
-                    'file_value' => $conflict['file_code'],
-                ]);
-            }
-
-            $this->audit($batch, $period, $result['rows'], [...$counts, 'conflicts' => count($result['conflicts']) + $counts['conflicts']]);
+            $this->audit($batch, $period, $result['rows'], $counts);
 
             $batch->update([
                 'created_count' => $counts['created'],
                 'updated_count' => $counts['updated'],
                 'deleted_count' => $counts['deleted'],
                 'skipped_count' => $counts['unchanged'],
-                'conflict_count' => count($result['conflicts']) + $counts['conflicts'],
+                'replaced_count' => $counts['replaced'],
             ]);
 
             return [
                 'batch' => $batch->fresh('uploader'),
-                'summary' => [...$counts, 'conflicts' => $batch->conflict_count],
+                'summary' => $counts,
             ];
         });
     }
 
     /**
      * Satu entri log audit ringkas per unggahan (bukan per sel), mis. "Unggah Daftar Hadir Casual Oktober 2026"
-     * dengan isian diproses / ditolak / dibuat / diubah / dihapus / konflik.
+     * dengan isian diproses / ditolak / dibuat / diubah / dihapus / diganti.
      *
      * @param  array<string, int>  $counts
      */
@@ -220,7 +210,7 @@ class AttendanceImportService
             'dibuat' => $counts['created'],
             'diubah' => $counts['updated'],
             'dihapus' => $counts['deleted'],
-            'konflik' => $counts['conflicts'],
+            'diganti' => $counts['replaced'],
         ];
 
         AuditLogger::record(
@@ -261,10 +251,15 @@ class AttendanceImportService
         }
     }
 
-    /** @return array{created: int, updated: int, deleted: int, unchanged: int, conflicts: int} */
+    /**
+     * Tulis rencana perubahan lewat AttendanceDayService (sumber import_excel, data terakhir berlaku). Data sumber lain
+     * yang diganti disimpan sebagai referensi oleh AttendanceDayService.
+     *
+     * @return array{created: int, updated: int, deleted: int, unchanged: int, replaced: int}
+     */
     private function applyAttendanceList(AttendanceImportBatch $batch, array $result): array
     {
-        $counts = ['created' => 0, 'updated' => 0, 'deleted' => 0, 'unchanged' => $result['unchanged'], 'conflicts' => 0];
+        $counts = ['created' => 0, 'updated' => 0, 'deleted' => 0, 'unchanged' => $result['unchanged'], 'replaced' => $result['replacements']];
 
         $items = array_map(fn (array $change) => [
             'employee_id' => $change['employee_id'],
@@ -277,7 +272,6 @@ class AttendanceImportService
                 AttendanceWriteOutcome::Created => $counts['created']++,
                 AttendanceWriteOutcome::Updated => $counts['updated']++,
                 AttendanceWriteOutcome::Deleted => $counts['deleted']++,
-                AttendanceWriteOutcome::Conflict => $counts['conflicts']++,
                 default => $counts['unchanged']++,
             };
         }
@@ -285,13 +279,13 @@ class AttendanceImportService
         return $counts;
     }
 
-    /** @return array{created: int, updated: int, deleted: int, unchanged: int, conflicts: int} */
+    /** @return array{created: int, updated: int, deleted: int, unchanged: int, replaced: int} */
     private function applyOvertime(AttendanceImportBatch $batch, AttendancePeriod $period, AttendanceImportType $type, EmployeeCategory $category, array $result): array
     {
         $overtimeType = OvertimeImportChecker::overtimeType($type);
 
         // Lembur jenis ini dari Excel sebelumnya (dan untuk Lembur DW: juga rekomendasi sistem) diganti seluruhnya untuk
-        // SEMUA karyawan KATEGORI ITU, termasuk yang tidak ada di file. Manual / mobile & kategori lain tidak disentuh.
+        // SEMUA karyawan KATEGORI ITU, termasuk yang tidak ada di file (dihapus). Kategori lain tidak disentuh.
         $replacedSources = OvertimeImportChecker::replacedSources($overtimeType);
         $categoryIds = Employee::query()->whereIn('employment_status', $category->employmentStatusValues())->pluck('id')->flip();
         // Admin Sub Unit: hanya lembur karyawan sub unitnya pada tanggal bertugas di sana.
@@ -302,6 +296,10 @@ class AttendanceImportService
                 && $canAccess($entry->employee_id, $entry->date->toDateString()))
             ->each(fn (OvertimeEntry $entry) => $entry->delete())
             ->count();
+
+        // Lembur manual / mobile jenis ini milik karyawan di file: diganti (referensi), tidak dihapus.
+        OvertimeEntry::query()->whereKey($result['replaced_entry_ids'])->get()
+            ->each(fn (OvertimeEntry $entry) => $entry->markReplaced(OvertimeSource::ImportExcel, $batch));
 
         foreach ($result['entries'] as $entry) {
             OvertimeEntry::create([
@@ -316,7 +314,7 @@ class AttendanceImportService
         }
 
         // unchanged = baris file yang sama persis dengan lembur manual / mobile tersimpan (dilewati, lihat OvertimeImportChecker).
-        return ['created' => count($result['entries']), 'updated' => 0, 'deleted' => $deleted, 'unchanged' => $result['summary']['unchanged'], 'conflicts' => 0];
+        return ['created' => count($result['entries']), 'updated' => 0, 'deleted' => $deleted, 'unchanged' => $result['summary']['unchanged'], 'replaced' => $result['replacements']];
     }
 
     /** @return Collection<int, AttendanceDay> */

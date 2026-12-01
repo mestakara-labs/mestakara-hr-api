@@ -220,7 +220,8 @@ class FingerprintConversionController extends Controller
     /**
      * Terapkan ke Daftar Hadir
      *
-     * Menulis hasil pratinjau (sumber finger_print). Mobile / atasan / manual tidak ditimpa. Konversi lain yang masih
+     * Menulis hasil pratinjau (sumber finger_print). Hari mobile / atasan / manual yang ada scan diganti K (conflict_count),
+     * isi lamanya jadi referensi. Konversi lain yang masih
      * diterapkan untuk periode + kategori + sub unit yang sama menjadi superseded. 422 period_locked bila periode dikunci.
      */
     public function apply(FingerprintConversion $conversion, FingerprintApplyService $applyService): JsonResponse

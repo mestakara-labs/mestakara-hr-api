@@ -20,13 +20,19 @@ use Illuminate\Support\Collection;
  *           submitted_by, is_mine, includes_self, employee_count, for_label, supervisor, employees: [baris] }
  *   baris { request_id, number, employee_id, name, initials, position_title, is_self, status, stage, start_time, end_time,
  *           hours, approved_start_time, approved_end_time, approved_minutes, approved_hours, approved_description,
- *           is_adjusted, adjustment_reason, reject_reason, note_for_employee, decided_at }
+ *           is_adjusted, adjustment_reason, replaced_by_admin, reject_reason, note_for_employee, decided_at }
+ *
+ * replaced_by_admin = lembur yang disetujui sudah diganti data admin (unggah Excel / ubah manual): tidak dihitung lagi;
+ * is_adjusted = true dan adjustment_reason = "Disesuaikan oleh admin".
  *
  * status item: pending (masih ada yang menunggu) | approved (semua disetujui) | rejected (semua ditolak) | partial.
  */
 class OvertimeBatchPresenter
 {
-    public const RELATIONS = ['employee.assignments.position', 'submitter.assignments.position', 'supervisorDecider.employee', 'hrDecider'];
+    public const RELATIONS = ['employee.assignments.position', 'submitter.assignments.position', 'supervisorDecider.employee', 'hrDecider', 'overtimeEntry'];
+
+    /** Pesan untuk karyawan bila lembur yang disetujui diganti data admin (unggah / ubah manual). */
+    public const REPLACED_BY_ADMIN_MESSAGE = 'Disesuaikan oleh admin';
 
     /**
      * Kelompokkan pengajuan per batch (data lama tanpa batch = satu item per pengajuan), urut tanggal terbaru.
@@ -127,7 +133,7 @@ class OvertimeBatchPresenter
                 'status' => 'approved', 'stage' => 'approved', 'start_time' => self::time($entry->start_time), 'end_time' => self::time($entry->end_time),
                 'hours' => $hours, 'approved_start_time' => self::time($entry->start_time), 'approved_end_time' => self::time($entry->end_time),
                 'approved_minutes' => $entry->duration_minutes, 'approved_hours' => $hours, 'approved_description' => null,
-                'is_adjusted' => false, 'adjustment_reason' => null, 'reject_reason' => null, 'note_for_employee' => null, 'decided_at' => null,
+                'is_adjusted' => false, 'adjustment_reason' => null, 'replaced_by_admin' => false, 'reject_reason' => null, 'note_for_employee' => null, 'decided_at' => null,
             ]],
         ];
     }
@@ -136,6 +142,7 @@ class OvertimeBatchPresenter
     public function row(SelfServiceRequest $row, Employee $viewer): array
     {
         $approved = $row->status === SelfServiceStatus::Approved;
+        $replaced = $approved && $row->overtime_entry_id !== null && ($row->overtimeEntry?->isReplaced() ?? false);
         $approvedMinutes = $approved ? ($row->approved_minutes ?? (int) round($row->duration_hours * 60)) : null;
 
         return [
@@ -156,8 +163,9 @@ class OvertimeBatchPresenter
             'approved_minutes' => $approvedMinutes,
             'approved_hours' => $approvedMinutes === null ? null : round($approvedMinutes / 60, 2),
             'approved_description' => $approved ? ($row->approved_description ?? $row->reason) : null,
-            'is_adjusted' => $row->adjusted_at !== null,
-            'adjustment_reason' => $row->adjustment_reason,
+            'is_adjusted' => $replaced || $row->adjusted_at !== null,
+            'adjustment_reason' => $replaced ? self::REPLACED_BY_ADMIN_MESSAGE : $row->adjustment_reason,
+            'replaced_by_admin' => $replaced,
             'reject_reason' => $row->status === SelfServiceStatus::Rejected ? ($row->reject_reason ?? $row->supervisor_reason) : null,
             'note_for_employee' => $row->note_for_employee,
             'decided_at' => LocalTime::isoInstant($row->hr_decided_at ?? $row->supervisor_decided_at),

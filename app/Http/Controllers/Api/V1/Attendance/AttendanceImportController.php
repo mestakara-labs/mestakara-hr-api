@@ -93,7 +93,8 @@ class AttendanceImportController extends Controller
     /**
      * Pratinjau unggahan
      *
-     * `rows[].status`: benar / peringatan / salah. Baris SALAH memblokir simpan; PERINGATAN & KONFLIK tidak.
+     * `rows[].status`: benar / peringatan / salah. Baris SALAH memblokir simpan; PERINGATAN tidak.
+     * `rows[].replacements` & `summary.replacements`: data sumber lain yang akan diganti isi file (bukan peringatan).
      */
     public function preview(AttendanceImportRequest $request): JsonResponse
     {
@@ -106,7 +107,7 @@ class AttendanceImportController extends Controller
      * Simpan unggahan
      *
      * Menggantikan data hasil unggahan sebelumnya jenis itu pada periode itu, HANYA milik karyawan kategori itu.
-     * Data mobile / manual tidak ditimpa.
+     * Untuk karyawan di file, data mobile / manual / finger print juga diganti; data lama jadi referensi (replaced_count).
      */
     public function store(AttendanceImportRequest $request): JsonResponse
     {
@@ -134,7 +135,7 @@ class AttendanceImportController extends Controller
             'updated_count' => $batch->updated_count,
             'deleted_count' => $batch->deleted_count,
             'skipped_count' => $batch->skipped_count,
-            'conflict_count' => $batch->conflict_count,
+            'replaced_count' => $batch->replaced_count,
         ];
     }
 }

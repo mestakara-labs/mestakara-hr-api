@@ -8,6 +8,7 @@ use App\Enums\AuditAction;
 use App\Enums\AuditEntity;
 use App\Enums\FingerprintConversionStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDayReference;
 use App\Models\FingerprintConversion;
 use App\Models\FingerprintConversionDay;
 use App\Services\Attendance\AttendanceDayService;
@@ -23,14 +24,15 @@ use Illuminate\Validation\ValidationException;
 /**
  * TERAPKAN & BATALKAN PENERAPAN konversi finger print.
  *
- * Terapkan (hanya draf): hasil FingerprintPreview ditulis lewat AttendanceDayService::writeMany (sumber finger_print,
- * setara import_excel; mobile / atasan / manual tidak ditimpa). Isi setiap hari SEBELUM ditulis disimpan di
+ * Terapkan (hanya draf): hasil FingerprintPreview ditulis lewat AttendanceDayService::writeMany (sumber finger_print;
+ * data terakhir berlaku: hari mobile / atasan / manual yang ada scan diganti K, isi lamanya jadi referensi). Isi setiap hari SEBELUM ditulis disimpan di
  * fingerprint_conversion_days. Konversi lain yang masih diterapkan untuk periode + sub unit yang sama dan kelompoknya
  * DICAKUP konversi ini (Semua mencakup Semua / Casual / Daily Worker; Casual hanya Casual; Daily Worker hanya Daily
  * Worker) menjadi "digantikan". Periode upah dikunci -> 422 period_locked sebelum ada yang ditulis.
  *
- * Batalkan (hanya yang diterapkan): hari yang MASIH berasal dari konversi ini dipulihkan ke isi sebelumnya; hari yang
- * sudah diubah sumber lain dilewati. Konversi kembali draf; konversi yang tadinya digantikan kembali diterapkan.
+ * Batalkan (hanya yang diterapkan): hari yang MASIH berasal dari konversi ini dipulihkan ke isi sebelumnya (termasuk
+ * data mobile / manual yang diganti) dan referensi yang dibuat konversi ini untuk hari itu dihapus; hari yang sudah
+ * diubah sumber lain dilewati. Konversi kembali draf; konversi yang tadinya digantikan kembali diterapkan.
  */
 class FingerprintApplyService
 {
@@ -105,11 +107,9 @@ class FingerprintApplyService
                 'employees_filled' => $preview->summary['employees_filled'],
                 'active_employees' => $match->inScope->count(),
                 'k_days' => $preview->summary['k_days'],
-                'kept_days' => $cells->filter(fn (array $cell) => in_array($cell['source'], [
-                    AttendanceSource::Mobile->value, AttendanceSource::Supervisor->value, AttendanceSource::Manual->value,
-                ], true))->count(),
-                'conflict_count' => $preview->summary['conflict_count']
-                    + count(array_filter($outcomes, fn (AttendanceWriteOutcome $outcome) => $outcome === AttendanceWriteOutcome::Conflict)),
+                // kept_days = hari yang sudah K dari mobile / atasan; conflict_count = hari yang DIGANTI K.
+                'kept_days' => $cells->where('flag', FingerprintPreview::FLAG_FROM_MOBILE)->count(),
+                'conflict_count' => $preview->summary['conflict_count'],
                 'unknown_id_count' => $match->summary['unknown_count'],
                 'without_data_count' => $match->summary['without_fingerprint']['without_data'],
                 'superseded' => ($first = $superseded->first()) === null ? null : ['id' => $first->id, 'file_name' => $first->file_name],
@@ -131,7 +131,7 @@ class FingerprintApplyService
                 AuditLogger::change('karyawan_terisi', null, $result['employees_filled']),
                 AuditLogger::change('hari_k', null, $result['k_days']),
                 AuditLogger::change('hari_ditulis', null, count($records)),
-                AuditLogger::change('konflik', null, $result['conflict_count']),
+                AuditLogger::change('diganti', null, $result['conflict_count']),
             ]);
 
             return $result;
@@ -174,6 +174,11 @@ class FingerprintApplyService
                 }
 
                 $this->restore($current, $record, $date);
+                AttendanceDayReference::query()
+                    ->where('replaced_by_conversion_id', $conversion->id)
+                    ->where('employee_id', $record->employee_id)
+                    ->whereDate('date', $date)
+                    ->delete();
                 $restored++;
                 $months[substr($date, 0, 7)] = true;
             }

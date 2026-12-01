@@ -305,7 +305,8 @@ class OvertimeTemplateWorkbook
             '   Total Rupiah (kolom paling kanan) terisi otomatis: upah lembur per tanggal dibagi ke tiap baris sesuai durasinya;',
             '   kosong bila skema upah belum diatur'.(OvertimeLayout::usesNik($category) ? ' (skema upah Tetap & PKWT belum tersedia).' : '.'),
             '6. Mengunggah ulang MENGGANTIKAN seluruh lembur jenis ini hasil unggahan sebelumnya pada periode ini.',
-            '   Lembur dari aplikasi mobile & input manual tidak ditimpa; baris yang jamnya bertabrakan dengannya SALAH dan menolak seluruh unggahan.',
+            '   Untuk karyawan di file, lembur jenis ini dari aplikasi mobile & input manual DIGANTI isi file (disimpan sebagai referensi);',
+            '   baris yang sama persis dengannya dilewati. Baris yang bertabrakan dengan lembur jenis lain SALAH dan menolak seluruh unggahan.',
             '7. Unggah daftar hadir lebih dulu. Lembur pada tanggal berkode I, S, M, atau C = salah; tanggal berkode L atau kosong = peringatan.',
             "8. Total lembur (reguler + DW) lebih dari {$settings->max_hours_per_day} jam per hari atau {$settings->max_hours_per_week} jam per minggu (Senin–Minggu) = peringatan.",
         ];

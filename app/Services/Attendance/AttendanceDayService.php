@@ -7,6 +7,7 @@ use App\Enums\AttendanceSource;
 use App\Enums\AttendanceWriteOutcome;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDayReference;
 use App\Models\AttendanceEvent;
 use App\Models\AttendanceEventReview;
 use App\Models\AttendanceImportBatch;
@@ -19,22 +20,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
- * SATU-SATUNYA pintu untuk menulis absensi harian (attendance_days) — dipakai impor Excel, koreksi admin,
- * dan (nanti) pengolah scan aplikasi mobile. Aturannya, berurutan:
+ * SATU-SATUNYA pintu untuk menulis absensi harian (attendance_days) — dipakai unggah Excel, Konversi Finger Print,
+ * absen mobile / atasan, pengajuan yang disetujui, dan koreksi admin. DATA TERAKHIR yang berlaku, dari sumber apa pun
+ * (keputusan pemilik 1 Des 2026; tidak ada lagi prioritas sumber). Aturannya, berurutan:
  *
  *   1. Periode upah tanggal itu DIKUNCI           -> tidak diubah                          (Dikunci)
  *   2. Belum ada data hari itu                     -> dibuat                                (Dibuat)
  *   3. Isinya sama dengan yang tersimpan           -> tidak diubah                          (Tidak Berubah)
- *   4. Sumber baru KALAH prioritas dari sumber lama
- *      (manual > mobile > import_excel)            -> TIDAK ditimpa, dilaporkan sebagai     (Konflik)
- *   5. Selain itu                                  -> diubah, sumber hari itu ikut berganti (Diubah)
+ *   4. Selain itu                                  -> diubah, sumber hari itu ikut berganti (Diubah)
  *
  * MENGOSONGKAN satu hari (sel kosong = tidak masuk) memakai aturan yang sama: barisnya dihapus (Dihapus);
  * hari yang memang belum ada = Tidak Berubah.
  *
- * Hanya data TERAKHIR yang disimpan (tanpa riwayat perubahan): source, import_batch_id, fingerprint_conversion_id,
+ * REFERENSI: kalau kode berubah (atau hari dikosongkan) dan sumber lama BERBEDA dengan sumber baru, isi lama disimpan
+ * di attendance_day_references (satu per karyawan + tanggal + sumber lama; yang lebih baru menimpa). Referensi tidak
+ * dihitung di mana pun. Sumber sama (mis. Excel -> Excel, manual -> manual) tidak membuat referensi.
+ *
+ * Hanya data TERAKHIR yang disimpan di attendance_days: source, import_batch_id, fingerprint_conversion_id,
  * updated_by, updated_at.
- * Penyimpan terakhir yang berlaku. Konflik tidak disimpan di sini; pemanggil (mis. impor Excel) yang mencatatnya.
  *
  *   write()      satu tanggal
  *   clear()      kosongkan satu tanggal
@@ -102,6 +105,7 @@ class AttendanceDayService
             $outcomes = [];
             $newDays = [];
             $deleteIds = [];
+            $references = [];
 
             foreach ($items as $item) {
                 $key = $item['employee_id'].'|'.$item['date'];
@@ -117,9 +121,10 @@ class AttendanceDayService
                 if ($item['values'] === null) {
                     if ($day === null) {
                         $outcomes[] = AttendanceWriteOutcome::Unchanged;
-                    } elseif ($source->priority() < $day->source->priority()) {
-                        $outcomes[] = AttendanceWriteOutcome::Conflict;
                     } else {
+                        if ($day->source !== $source) {
+                            $references[] = $this->reference($day, $source, $batch, $conversion, $now, $userId);
+                        }
                         $deleteIds[] = $day->id;
                         unset($existing[$key]);
                         $outcomes[] = AttendanceWriteOutcome::Deleted;
@@ -158,11 +163,8 @@ class AttendanceDayService
 
                     continue;
                 }
-                if ($source->priority() < $day->getOriginal('source')->priority()) {
-                    $day->discardChanges();
-                    $outcomes[] = AttendanceWriteOutcome::Conflict;
-
-                    continue;
+                if ($day->getOriginal('source') !== $source && $day->isDirty('status_code')) {
+                    $references[] = $this->reference($day, $source, $batch, $conversion, $now, $userId);
                 }
 
                 $day->forceFill([
@@ -174,6 +176,7 @@ class AttendanceDayService
                 $outcomes[] = AttendanceWriteOutcome::Updated;
             }
 
+            $this->saveReferences($references);
             foreach (array_chunk($newDays, self::CHUNK) as $chunk) {
                 AttendanceDay::query()->insert($chunk);
             }
@@ -193,6 +196,61 @@ class AttendanceDayService
 
             return $outcomes;
         });
+    }
+
+    /**
+     * Isi LAMA satu hari (sebelum diganti) sebagai baris attendance_day_references.
+     *
+     * @return array<string, mixed>
+     */
+    private function reference(AttendanceDay $day, AttendanceSource $replacedBy, ?AttendanceImportBatch $batch, ?FingerprintConversion $conversion, Carbon $now, ?string $userId): array
+    {
+        $original = $day->getRawOriginal();
+
+        return [
+            'id' => (string) Str::uuid7(),
+            'employee_id' => $day->employee_id,
+            'date' => $day->getOriginal('date')->toDateString(),
+            'source' => $original['source'],
+            'status_code' => $original['status_code'],
+            'values' => json_encode(Arr::only($original, AttendanceDay::DATA_FIELDS)),
+            'recorded_by' => $original['updated_by'] ?? null,
+            'recorded_at' => $original['updated_at'] ?? null,
+            'import_batch_id' => $original['import_batch_id'] ?? null,
+            'fingerprint_conversion_id' => $original['fingerprint_conversion_id'] ?? null,
+            'replaced_by_source' => $replacedBy->value,
+            'replaced_by_import_batch_id' => $batch?->id,
+            'replaced_by_conversion_id' => $conversion?->id,
+            'replaced_by' => $userId,
+            'replaced_at' => $now,
+        ];
+    }
+
+    /**
+     * Simpan referensi; referensi lama dengan karyawan + tanggal + sumber yang sama ditimpa.
+     *
+     * @param  list<array<string, mixed>>  $references
+     */
+    private function saveReferences(array $references): void
+    {
+        $unique = [];
+        foreach ($references as $reference) {
+            $unique[$reference['employee_id'].'|'.$reference['date'].'|'.$reference['source']] = $reference;
+        }
+
+        foreach (array_chunk(array_values($unique), self::CHUNK) as $chunk) {
+            AttendanceDayReference::query()
+                ->where(function ($query) use ($chunk) {
+                    foreach ($chunk as $reference) {
+                        $query->orWhere(fn ($same) => $same->where('employee_id', $reference['employee_id'])
+                            ->where('date', '>=', $reference['date'])
+                            ->where('date', '<', Carbon::parse($reference['date'])->addDay()->toDateString())
+                            ->where('source', $reference['source']));
+                    }
+                })
+                ->delete();
+            AttendanceDayReference::query()->insert($chunk);
+        }
     }
 
     /**

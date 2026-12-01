@@ -209,6 +209,32 @@ class MobileOvertimeTest extends TestCase
         $this->as($this->rina)->getJson("/api/v1/mobile/overtimes/batches/{$batch['batch_id']}")->assertNotFound();
     }
 
+    public function test_approved_overtime_replaced_by_admin_is_shown_as_adjusted_and_notified(): void
+    {
+        $id = $this->submit($this->dewi, [$this->siti])->json('data.employees.0.request_id');
+        $this->as($this->budi)->postJson("/api/v1/mobile/approvals/{$id}/decision", ['decision' => 'approve'])->assertOk();
+
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        Sanctum::actingAs(User::factory()->create());
+        $this->postJson("/api/v1/overtime-requests/{$id}/approve", [])->assertOk();
+        // Admin mencatat lembur reguler yang tumpang tindih: lembur mobile diganti (data terakhir berlaku).
+        $this->postJson('/api/v1/overtime-entries', [
+            'period' => '2026-11', 'employee_id' => $this->siti->id, 'overtime_type' => 'reguler', 'date' => '2026-11-04',
+            'start_time' => '18:00', 'end_time' => '19:00', 'description' => 'Petik blok 12',
+        ])->assertCreated();
+
+        $this->assertTrue(MobileNotification::query()->where('user_id', $this->accounts[$this->siti->id]->id)->where('type', 'overtime_adjusted')->exists());
+        $items = collect($this->as($this->siti)->getJson('/api/v1/mobile/overtimes?month=2026-11')
+            ->assertOk()
+            ->assertJsonPath('data.summary.approved_hours', 1)   // hanya lembur admin yang berlaku
+            ->json('data.items'));
+        $request = $items->firstWhere('batch_id', '!=', null)['employees'][0];
+        $this->assertSame(['approved', true, 'Disesuaikan oleh admin', true],
+            [$request['status'], $request['is_adjusted'], $request['adjustment_reason'], $request['replaced_by_admin']]);
+        $this->assertSame('admin', $items->firstWhere('batch_id', null)['source']);
+    }
+
     public function test_subordinate_proposals_show_batches_from_direct_subordinates(): void
     {
         $this->submit($this->dewi, [$this->dewi, $this->rina, $this->siti])->assertCreated();

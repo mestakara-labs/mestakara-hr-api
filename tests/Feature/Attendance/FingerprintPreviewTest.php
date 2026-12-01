@@ -16,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Pratinjau Konversi Finger Print (GET /fingerprint-conversions/{id}/preview): ada scan = K, tanpa scan
- * (kode Excel selain K dibiarkan -> L dari Jadwal Kerja -> kosong), mobile / manual tidak ditimpa, scan pulang
+ * (kode Excel selain K dibiarkan -> L dari Jadwal Kerja -> kosong), mobile / manual diganti K bila ada scan, scan pulang
  * shift malam dipindah ke hari sebelumnya mengikuti jadwal, dan peringatan scan dini hari tanpa jadwal.
  */
 class FingerprintPreviewTest extends TestCase
@@ -63,16 +63,22 @@ class FingerprintPreviewTest extends TestCase
             ->assertJsonMissingPath('data.rows.0._over_limit');
     }
 
-    public function test_mobile_and_manual_days_are_kept_and_differences_are_conflicts(): void
+    public function test_scan_replaces_mobile_and_manual_days_and_days_without_scan_are_kept(): void
     {
         $this->storeCode($this->ani, '2026-10-06', 'K', AttendanceSource::Mobile);
         $this->storeCode($this->ani, '2026-10-07', 'S', AttendanceSource::Manual);
+        $this->storeCode($this->ani, '2026-10-08', 'I', AttendanceSource::Mobile);
+        $this->storeCode($this->ani, '2026-10-09', 'C', AttendanceSource::Manual);
 
-        $response = $this->preview(['2026-10-07' => ['07:00']]);
+        $response = $this->preview(['2026-10-06' => ['07:00'], '2026-10-07' => ['07:00'], '2026-10-08' => ['07:00']]);
 
+        // Sudah K dari mobile: sama, dibiarkan. Ada scan & kode lain: DIGANTI K (conflict). Tanpa scan: dibiarkan.
         $this->assertCell($response, '2026-10-06', ['code' => 'K', 'source' => 'mobile', 'flag' => 'from_mobile']);
-        $this->assertCell($response, '2026-10-07', ['code' => 'S', 'source' => 'manual', 'flag' => 'conflict', 'scans' => ['07:00']]);
-        $response->assertJsonPath('data.summary.conflict_count', 1);
+        $this->assertCell($response, '2026-10-07', ['code' => 'K', 'source' => 'finger_print', 'flag' => 'conflict', 'scans' => ['07:00']]);
+        $this->assertCell($response, '2026-10-08', ['code' => 'K', 'source' => 'finger_print', 'flag' => 'conflict']);
+        $this->assertCell($response, '2026-10-09', ['code' => 'C', 'source' => 'manual', 'flag' => null]);
+        $response->assertJsonPath('data.summary.conflict_count', 2)
+            ->assertJsonPath('data.summary.k_days', 3);
     }
 
     public function test_day_off_in_work_schedule_without_scan_becomes_l(): void

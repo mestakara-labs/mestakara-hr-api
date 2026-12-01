@@ -5,6 +5,7 @@ namespace Tests\Feature\Attendance;
 use App\Enums\AttendanceSource;
 use App\Enums\PayrollPeriodStatus;
 use App\Models\AttendanceDay;
+use App\Models\AttendanceDayReference;
 use App\Models\AttendanceImportBatch;
 use App\Models\AttendanceImportConflict;
 use App\Models\CostCenter;
@@ -313,31 +314,58 @@ class AttendanceImportTest extends TestCase
         $this->assertNull($euis['row']);
         $this->assertStringContainsString('tidak ada di file', $this->messages($euis, 'warnings')['No. Registrasi']);
 
-        $response->assertJsonPath('data.summary.invalid', 6)->assertJsonPath('data.summary.conflicts', 0);
+        $response->assertJsonPath('data.summary.invalid', 6)->assertJsonPath('data.summary.replacements', 0);
         $this->assertNotNull($permanent);
     }
 
-    public function test_attendance_preview_conflict_with_manual_or_mobile_data(): void
+    public function test_attendance_upload_replaces_data_of_any_source_and_keeps_references(): void
     {
         $this->storeCode($this->ani, '2026-10-05', 'K', AttendanceSource::Manual);
         $this->storeCode($this->ani, '2026-10-06', 'K', AttendanceSource::Mobile);
         $this->storeCode($this->ani, '2026-10-07', 'K', AttendanceSource::ImportExcel);
+        $this->storeCode($this->ani, '2026-10-09', 'K', AttendanceSource::FingerPrint);
+        $this->storeCode($this->ani, '2026-10-10', 'S', AttendanceSource::Mobile);
 
         $spreadsheet = $this->template('daftar_hadir');
-        $this->setCodes($spreadsheet, $this->ani, [5 => 'S', 6 => null, 7 => 'I', 8 => 'K']);
+        $this->setCodes($spreadsheet, $this->ani, [5 => 'S', 6 => null, 7 => 'I', 8 => 'K', 9 => 'M', 10 => 'S']);
 
         $response = $this->preview($spreadsheet, 'daftar_hadir')->assertOk();
         $ani = $this->previewRow($response, $this->ani);
 
-        $this->assertSame('peringatan', $ani['status']);
+        // Penggantian bukan peringatan. Excel -> Excel dan kode sama (tgl 10) bukan penggantian.
+        $this->assertSame('benar', $ani['status']);
+        $this->assertArrayNotHasKey('conflicts', $ani);
         $this->assertSame([
-            ['date' => '2026-10-05', 'current_code' => 'K', 'current_source' => 'manual', 'file_code' => 'S'],
-            ['date' => '2026-10-06', 'current_code' => 'K', 'current_source' => 'mobile', 'file_code' => null],
-        ], $ani['conflicts']);
+            ['date' => '2026-10-05', 'current_source' => 'manual', 'current_value' => 'K', 'file_value' => 'S'],
+            ['date' => '2026-10-06', 'current_source' => 'mobile', 'current_value' => 'K', 'file_value' => null],
+            ['date' => '2026-10-09', 'current_source' => 'finger_print', 'current_value' => 'K', 'file_value' => 'M'],
+        ], $ani['replacements']);
         $response->assertJsonPath('data.summary', [
-            'total_rows' => 2, 'invalid' => 0, 'warnings' => 0, 'conflicts' => 2,
-            'will_create' => 1, 'will_update' => 1, 'will_delete' => 0, 'unchanged' => 0,
+            'total_rows' => 2, 'invalid' => 0, 'warnings' => 0, 'replacements' => 3,
+            'will_create' => 1, 'will_update' => 3, 'will_delete' => 1, 'unchanged' => 1,
         ]);
+
+        $this->import($spreadsheet, 'daftar_hadir')->assertCreated()
+            ->assertJsonPath('data.summary', ['created' => 1, 'updated' => 3, 'deleted' => 1, 'unchanged' => 1, 'replaced' => 3])
+            ->assertJsonPath('data.batch.replaced_count', 3)
+            ->assertJsonMissingPath('data.batch.conflict_count');
+
+        $days = AttendanceDay::query()->orderBy('date')->get()
+            ->mapWithKeys(fn (AttendanceDay $day) => [$day->date->format('d') => $day->status_code->value.' '.$day->source->value])
+            ->all();
+        $this->assertSame(['05' => 'S import_excel', '07' => 'I import_excel', '08' => 'K import_excel', '09' => 'M import_excel', '10' => 'S mobile'], $days);
+
+        $references = AttendanceDayReference::query()->orderBy('date')->get()
+            ->map(fn (AttendanceDayReference $reference) => $reference->date->format('d').' '.$reference->source->value.' '.$reference->status_code->value)
+            ->all();
+        $this->assertSame(['05 manual K', '06 mobile K', '09 finger_print K'], $references);
+        $this->assertSame(0, AttendanceImportConflict::count());
+
+        // Rekap: replaced_count = jumlah tanggal berreferensi.
+        $summary = collect($this->getJson('/api/v1/attendance-summaries?period=2026-10&employee_category=casual')->assertOk()->json('data'))
+            ->firstWhere('id', $this->ani->id);
+        $this->assertSame(3, $summary['replaced_count']);
+        $this->assertArrayNotHasKey('conflict_count', $summary);
     }
 
     public function test_rejects_file_of_another_period_or_type(): void
@@ -374,7 +402,7 @@ class AttendanceImportTest extends TestCase
             ['7761', '07/10/2026', '22:00', '02:00', 'Lewat tengah malam'],         // 7: benar, hari L -> peringatan
             ['7761', '07/10/2026', '23:00', '23:30', 'Tabrakan dalam file'],        // 8: tumpang tindih baris 7
             ['7761', '12/10/2026', '13:00', '18:00', 'Lebih dari 4 jam'],           // 9: > 4 jam/hari
-            ['7761', '13/10/2026', '11:00', '12:00', 'Tabrakan manual'],            // 10: tumpang tindih lembur manual -> salah
+            ['7761', '13/10/2026', '11:00', '12:00', 'Ganti manual'],               // 10: tumpang tindih lembur manual -> mengganti
             ['9999', '01/11/2026', '17.00', '17:00', null],                         // 11: semua salah
             ['7761', '14/10/2026', '07:00', '07:00', 'Durasi nol'],                 // 12: durasi 0
         ]);
@@ -388,8 +416,10 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(['Tanggal' => 'Tanggal ini berkode L (Libur) di daftar hadir'], $this->messages($rows[7], 'warnings'));
         $this->assertSame(['Jam Mulai' => 'Tumpang tindih dengan baris 7 (22:00–02:00)'], $this->messages($rows[8]));
         $this->assertSame(['Durasi' => 'Lebih dari 4 jam lembur pada tanggal ini (5 jam)'], $this->messages($rows[9], 'warnings'));
-        $this->assertSame(['Jam Mulai' => 'Tumpang tindih dengan Lembur Reguler manual tersimpan (10:00–12:00)'], $this->messages($rows[10]));
-        $this->assertSame([], $rows[10]['conflicts']);
+        // Lembur jenis sama dari manual: bukan salah lagi, diganti (dilaporkan di baris tanggal yang sama).
+        $this->assertSame('benar', $rows[10]['status']);
+        $this->assertSame([['date' => '2026-10-13', 'current_source' => 'manual', 'current_value' => '10:00–12:00', 'file_value' => null]], $rows[10]['replacements']);
+        $this->assertSame([], $rows[5]['replacements']);
         $this->assertSame([
             'No. Registrasi' => 'No. Registrasi 9999 tidak ditemukan',
             'Tanggal' => 'Tanggal di luar periode Oktober 2026',
@@ -398,9 +428,10 @@ class AttendanceImportTest extends TestCase
         ], $this->messages($rows[11]));
         $this->assertSame(['Durasi' => 'Durasi lembur 0 (jam mulai sama dengan jam selesai)'], array_intersect_key($this->messages($rows[12]), ['Durasi' => 1]));
 
-        $response->assertJsonPath('data.summary.will_create', 2)->assertJsonPath('data.summary.conflicts', 0);
+        $response->assertJsonPath('data.summary.will_create', 3)->assertJsonPath('data.summary.replacements', 1)
+            ->assertJsonMissingPath('data.summary.conflicts');
 
-        // Ada baris salah (termasuk tumpang tindih dengan lembur manual) -> seluruh unggahan ditolak, tidak ada yang berubah.
+        // Ada baris salah -> seluruh unggahan ditolak, tidak ada yang berubah (lembur manual tetap berlaku).
         $before = OvertimeEntry::count();
         $this->import($spreadsheet, 'lembur_reguler')->assertUnprocessable();
         $this->assertSame($before, OvertimeEntry::count());
@@ -444,14 +475,14 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(0, AttendanceImportBatch::count());
     }
 
-    public function test_reupload_replaces_import_data_keeps_manual_and_records_conflicts(): void
+    public function test_reupload_replaces_import_data_and_manual_data_of_employees_in_file(): void
     {
         $first = $this->template('daftar_hadir');
         $this->setCodes($first, $this->ani, [1 => 'K', 2 => 'K', 3 => 'K']);
         $this->setCodes($first, $this->budi, [1 => 'K']);
         $this->import($first, 'daftar_hadir')
             ->assertCreated()
-            ->assertJsonPath('data.summary', ['created' => 4, 'updated' => 0, 'deleted' => 0, 'unchanged' => 0, 'conflicts' => 0]);
+            ->assertJsonPath('data.summary', ['created' => 4, 'updated' => 0, 'deleted' => 0, 'unchanged' => 0, 'replaced' => 0]);
 
         // Admin mengoreksi tanggal 3 secara manual; unggahan kedua mengosongkan tanggal 2, mengubah tanggal 3,
         // dan Budi tidak ada di file.
@@ -463,14 +494,19 @@ class AttendanceImportTest extends TestCase
         $this->import($second, 'daftar_hadir')
             ->assertCreated()
             ->assertJsonPath('data.batch.status', 'aktif')
-            ->assertJsonPath('data.summary', ['created' => 1, 'updated' => 0, 'deleted' => 2, 'unchanged' => 1, 'conflicts' => 1]);
+            ->assertJsonPath('data.summary', ['created' => 1, 'updated' => 1, 'deleted' => 2, 'unchanged' => 1, 'replaced' => 1]);
 
         $codes = AttendanceDay::query()->orderBy('date')->get()->mapWithKeys(fn (AttendanceDay $day) => [$day->employee->name.' '.$day->date->day => $day->status_code->value.'/'.$day->source->value])->all();
-        $this->assertSame(['Ani 1' => 'K/import_excel', 'Ani 3' => 'I/manual', 'Ani 4' => 'S/import_excel'], $codes);
+        $this->assertSame(['Ani 1' => 'K/import_excel', 'Ani 3' => 'K/import_excel', 'Ani 4' => 'S/import_excel'], $codes);
 
         $this->assertSame(['diganti', 'aktif'], AttendanceImportBatch::orderBy('created_at')->orderBy('id')->get()->map(fn ($batch) => $batch->status->value)->all());
-        $conflict = AttendanceImportConflict::sole();
-        $this->assertSame(['I', 'manual', 'K'], [$conflict->current_value, $conflict->current_source->value, $conflict->file_value]);
+        // Isi yang diganti sumber lain jadi referensi (Excel awal diganti koreksi manual, koreksi manual diganti
+        // unggahan kedua); Excel -> Excel (Budi, tanggal 2) tidak.
+        $references = AttendanceDayReference::query()->orderBy('source')->get();
+        $this->assertSame([['K', 'import_excel', 'manual'], ['I', 'manual', 'import_excel']], $references
+            ->map(fn (AttendanceDayReference $reference) => [$reference->status_code->value, $reference->source->value, $reference->replaced_by_source->value])->all());
+        $this->assertSame(AttendanceImportBatch::where('status', 'aktif')->value('id'), $references[1]->replaced_by_import_batch_id);
+        $this->assertSame(0, AttendanceImportConflict::count());
     }
 
     public function test_template_reuploaded_as_is_skips_rows_equal_to_manual_or_mobile_entries(): void
@@ -497,10 +533,11 @@ class AttendanceImportTest extends TestCase
         $this->assertSame(['manual', 'mobile', 'import_excel'], OvertimeEntry::query()->orderBy('date')->pluck('source')->map->value->all());
         $this->assertTrue($manual->fresh()->exists && $mobile->fresh()->exists);
 
-        // Jam berbeda yang tumpang tindih dengan manual tetap SALAH (Excel tidak menimpa manual).
+        // Jam berbeda yang tumpang tindih dengan manual: tidak salah lagi, lembur manual diganti.
         $this->setOvertimeRows($spreadsheet, 'lembur_reguler', [['7761', '05/10/2026', '18:00', '20:00', 'Persiapan acara']]);
         $row = $this->preview($spreadsheet, 'lembur_reguler')->assertOk()->json('data.rows.0');
-        $this->assertSame(['Jam Mulai' => 'Tumpang tindih dengan Lembur Reguler manual tersimpan (17:00–19:00)'], $this->messages($row));
+        $this->assertSame([], $this->messages($row));
+        $this->assertSame([['date' => '2026-10-05', 'current_source' => 'manual', 'current_value' => '17:00–19:00', 'file_value' => null]], $row['replacements']);
     }
 
     public function test_overtime_store_replaces_import_entries_of_that_type_only(): void
@@ -508,7 +545,8 @@ class AttendanceImportTest extends TestCase
         $this->storeCode($this->ani, '2026-10-06', 'K');
         $this->storeCode($this->ani, '2026-10-07', 'K');
         $this->storeOvertime($this->ani, '2026-10-06', '17:00', '18:00');                     // reguler impor lama -> diganti
-        $this->storeOvertime($this->ani, '2026-10-06', '08:00', '09:00', 'reguler', 'manual');  // tetap
+        $manual = $this->storeOvertime($this->ani, '2026-10-06', '08:00', '09:00', 'reguler', 'manual');  // Ani ada di file -> diganti (referensi)
+        $budiManual = $this->storeOvertime($this->budi, '2026-10-06', '08:00', '09:00', 'reguler', 'manual');  // Budi tidak ada di file -> tetap
         $this->storeOvertime($this->ani, '2026-10-07', '17:00', '18:00', 'dw');                 // jenis lain -> tetap
 
         $spreadsheet = $this->template('lembur_reguler');
@@ -523,11 +561,26 @@ class AttendanceImportTest extends TestCase
         $this->import($spreadsheet, 'lembur_reguler')
             ->assertCreated()
             ->assertJsonPath('data.summary.created', 3)
-            ->assertJsonPath('data.summary.deleted', 1);
+            ->assertJsonPath('data.summary.deleted', 1)
+            ->assertJsonPath('data.summary.replaced', 1)
+            ->assertJsonPath('data.batch.replaced_count', 1);
 
-        $regular = OvertimeEntry::where('overtime_type', 'reguler')->orderBy('date')->orderBy('start_time')->get();
-        $this->assertSame(['08:00 manual', '17:00 import_excel', '22:00 import_excel', '19:00 import_excel'],
+        $regular = OvertimeEntry::where('overtime_type', 'reguler')->where('employee_id', $this->ani->id)->orderBy('date')->orderBy('start_time')->get();
+        $this->assertSame(['17:00 import_excel', '22:00 import_excel', '19:00 import_excel'],
             $regular->map(fn ($entry) => substr($entry->start_time, 0, 5).' '.$entry->source->value)->all());
+        $manual = OvertimeEntry::onlyReplaced()->sole();
+        $this->assertSame([$manual->id, 'import_excel'], [$manual->id, $manual->replaced_by_source->value]);
+        $this->assertNotNull($manual->replaced_by_import_batch_id);
+        $this->assertFalse($budiManual->fresh()->isReplaced());
+
+        // Detail karyawan: lembur yang berlaku & lembur yang diganti terpisah.
+        $this->getJson("/api/v1/employees/{$this->ani->id}/attendance?period=2026-10")->assertOk()
+            ->assertJsonCount(4, 'data.overtime')   // 3 reguler + 1 DW
+            ->assertJsonCount(1, 'data.replaced_overtime')
+            ->assertJsonPath('data.replaced_overtime.0.source', 'manual')
+            ->assertJsonPath('data.replaced_overtime.0.start_time', '08:00');
+        // Daftar lembur tidak memuat referensi.
+        $this->assertNotContains($manual->id, collect($this->getJson('/api/v1/overtime-entries?period=2026-10&type=lembur_reguler&employee_category=casual')->assertOk()->json('data'))->pluck('id')->all());
         $this->assertSame(210, $regular->first(fn (OvertimeEntry $entry) => str_starts_with($entry->start_time, '22:00'))->duration_minutes);
         $this->assertSame(1, OvertimeEntry::where('overtime_type', 'dw')->count());
     }

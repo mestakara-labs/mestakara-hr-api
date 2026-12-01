@@ -26,7 +26,8 @@ use Illuminate\Validation\ValidationException;
  *
  * Admin Sub Unit: hanya tanggal ketika karyawan bertugas di sub unitnya (403 untuk tanggal / karyawan lain).
  *
- * Koreksi manual punya prioritas tertinggi (mengalahkan impor Excel & aplikasi mobile).
+ * Data terakhir yang berlaku dari sumber apa pun: koreksi manual mengganti isi tanggal itu, dan unggahan / mobile / finger
+ * print sesudahnya juga mengganti koreksi manual. Isi yang diganti sumber lain tampil di days[].references.
  */
 class EmployeeAttendanceController extends Controller
 {

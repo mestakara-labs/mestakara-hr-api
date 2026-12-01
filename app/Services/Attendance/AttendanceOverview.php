@@ -2,24 +2,25 @@
 
 namespace App\Services\Attendance;
 
-use App\Enums\AttendanceImportType;
 use App\Enums\EmployeeCategory;
-use App\Enums\ImportBatchStatus;
 use App\Enums\OvertimeType;
 use App\Http\Resources\Auth\UserResource;
 use App\Models\AttendanceDay;
-use App\Models\AttendanceImportConflict;
+use App\Models\AttendanceDayReference;
 use App\Models\Employee;
 use App\Models\OvertimeEntry;
 use App\Support\SubUnitAccess;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Carbon;
 
 /**
  * DATA BACA halaman Unggah Absensi:
  *
- *   summaries()      tab Daftar Hadir: per karyawan kategori itu jumlah kode, hari kosong, lembur, konflik, peringatan
+ *   summaries()      tab Daftar Hadir: per karyawan kategori itu jumlah kode, hari kosong, lembur, tanggal berreferensi
+ *                    (replaced_count), peringatan
  *   overtimeList()   tab Lembur Reguler / Lembur DW: semua lembur jenis itu milik karyawan kategori itu + peringatannya
- *   employeeDetail() detail satu karyawan: setiap tanggal periode & lembur (data terakhir, tanpa riwayat perubahan)
+ *   employeeDetail() detail satu karyawan: setiap tanggal periode & lembur (data terakhir yang berlaku), ditambah
+ *                    referensi: days[].references (isi hari yang diganti sumber lain) & replaced_overtime
  *
  * Admin Sub Unit: hanya karyawan & TANGGAL ketika karyawan bertugas di sub unitnya (PeriodEmployee::canAccessOn);
  * jumlah kode, hari kosong, dan lembur dihitung dari tanggal itu saja. Tanggal milik sub unit lain di detail
@@ -39,25 +40,24 @@ class AttendanceOverview
         $employees = $this->attendanceEmployees->forPeriod($period, $category);
         $summary = $this->summaryService->forPeriod($period->period, $employees->keys());
         $codedDates = $this->codesByEmployee($period);
-        $conflicts = AttendanceImportConflict::query()
-            ->whereHas('batch', fn ($query) => $query->where('period', $period->period)
-                ->where('import_type', AttendanceImportType::AttendanceList)
-                ->where('employee_category', $category)
-                ->where('status', ImportBatchStatus::Active))
-            ->selectRaw('employee_id, count(*) as total')
-            ->groupBy('employee_id')
-            ->pluck('total', 'employee_id');
+        $referenceDates = [];
+        $this->referencesOf($period)->each(function (AttendanceDayReference $reference) use (&$referenceDates) {
+            $referenceDates[$reference->employee_id][$reference->date->toDateString()] = true;
+        });
 
-        // Tetap & PKWT tidak punya daftar hadir: jumlah kode, hari tanpa kode, dan konflik selalu 0.
+        // Tetap & PKWT tidak punya daftar hadir: jumlah kode, hari tanpa kode, dan tanggal berreferensi selalu 0.
         $hasAttendanceList = $category->isDailyWage();
 
-        return $employees->map(function (PeriodEmployee $item, string $id) use ($summary, $codedDates, $conflicts, $hasAttendanceList) {
+        return $employees->map(function (PeriodEmployee $item, string $id) use ($summary, $codedDates, $referenceDates, $hasAttendanceList) {
             $employeeSummary = $this->onlyAccessibleDates($summary[$id], $item, $codedDates[$id] ?? []);
             $codes = $hasAttendanceList ? $employeeSummary['codes'] : array_map(fn () => 0, $employeeSummary['codes']);
             $blankDays = $hasAttendanceList
                 ? count(array_filter($item->activeDates(), fn (string $date) => $item->canAccessOn($date) && ! isset($codedDates[$id][$date])))
                 : 0;
-            $conflictCount = $hasAttendanceList ? (int) ($conflicts[$id] ?? 0) : 0;
+            // Jumlah tanggal periode yang punya referensi (data sumber lain yang diganti), hanya tanggal yang boleh diakses.
+            $replacedCount = $hasAttendanceList
+                ? count(array_filter(array_keys($referenceDates[$id] ?? []), fn (string $date) => $item->canAccessOn($date)))
+                : 0;
 
             $warnings = [];
             if ($item->capDays() !== null && $codes['K'] > $item->capDays()) {
@@ -65,9 +65,6 @@ class AttendanceOverview
             }
             if ($blankDays > 0) {
                 $warnings[] = "{$blankDays} hari aktif tanpa kode";
-            }
-            if ($conflictCount > 0) {
-                $warnings[] = "{$conflictCount} tanggal konflik dengan data mobile/manual";
             }
 
             return [
@@ -79,7 +76,7 @@ class AttendanceOverview
                 'blank_days' => $blankDays,
                 'regular_overtime' => $this->overtimeTotals($employeeSummary['regular_overtime']),
                 'dw_overtime' => $this->overtimeTotals($employeeSummary['dw_overtime']),
-                'conflict_count' => $conflictCount,
+                'replaced_count' => $replacedCount,
                 'warnings' => $warnings,
             ];
         })->values()->all();
@@ -160,18 +157,24 @@ class AttendanceOverview
             ->get()
             ->keyBy(fn (AttendanceDay $day) => $day->date->toDateString());
 
-        $overtime = OvertimeEntry::query()
+        $overtime = OvertimeEntry::withReplaced()
             ->with('updater.subUnit')
             ->where('employee_id', $employee->id)
             ->where('date', '>=', $period->start()->toDateString())
             ->where('date', '<', $period->end()->addDay()->toDateString())
             ->orderBy('date')
             ->orderBy('start_time')
-            ->get();
+            ->get()
+            ->filter(fn (OvertimeEntry $entry) => $item->canAccessOn($entry->date->toDateString()))
+            ->partition(fn (OvertimeEntry $entry) => ! $entry->isReplaced());
+        [$activeOvertime, $replacedOvertime] = $overtime;
+        $references = $this->referencesOf($period, $employee->id)
+            ->load('recorder.subUnit')
+            ->groupBy(fn (AttendanceDayReference $reference) => $reference->date->toDateString());
 
         return [
             ...$item->summary(),
-            'days' => array_map(function (string $date) use ($days, $item) {
+            'days' => array_map(function (string $date) use ($days, $item, $references) {
                 // Tanggal milik sub unit lain (Admin Sub Unit) dikosongkan.
                 $isAccessible = $item->canAccessOn($date);
                 $day = $isAccessible ? $days->get($date) : null;
@@ -185,21 +188,68 @@ class AttendanceOverview
                     'notes' => $day?->notes,
                     'updated_by' => UserResource::updater($day?->updater),
                     'updated_at' => $day?->updated_at?->toIso8601String(),
+                    'references' => $isAccessible ? $this->dayReferences($references->get($date)) : [],
                 ];
             }, $period->dates()),
-            'overtime' => $overtime->filter(fn (OvertimeEntry $entry) => $item->canAccessOn($entry->date->toDateString()))->values()->map(fn (OvertimeEntry $entry) => [
-                'id' => $entry->id,
-                'date' => $entry->date->toDateString(),
-                'start_time' => substr($entry->start_time, 0, 5),
-                'end_time' => substr($entry->end_time, 0, 5),
-                'duration_minutes' => $entry->duration_minutes,
-                'overtime_type' => $entry->overtime_type->value,
-                'description' => $entry->description,
-                'source' => $entry->source->value,
-                'updated_by' => UserResource::updater($entry->updater),
-                'updated_at' => $entry->updated_at?->toIso8601String(),
+            'overtime' => $activeOvertime->values()->map(fn (OvertimeEntry $entry) => $this->overtimeDetail($entry))->all(),
+            // Lembur yang diganti lembur jenis sama dari sumber lain (referensi, tidak dihitung).
+            'replaced_overtime' => $replacedOvertime->values()->map(fn (OvertimeEntry $entry) => [
+                ...$this->overtimeDetail($entry),
+                'replaced_at' => $entry->replaced_at->toIso8601String(),
             ])->all(),
         ];
+    }
+
+    /**
+     * Referensi satu tanggal, terbaru dulu.
+     *
+     * @param  EloquentCollection<int, AttendanceDayReference>|null  $references
+     * @return list<array{source: string, status_code: string, recorded_by: ?array, recorded_at: ?string, replaced_at: string}>
+     */
+    private function dayReferences(?EloquentCollection $references): array
+    {
+        if ($references === null) {
+            return [];
+        }
+
+        return $references->sortByDesc(fn (AttendanceDayReference $reference) => $reference->replaced_at->format('Y-m-d H:i:s.u').'|'.$reference->id)->values()->map(fn (AttendanceDayReference $reference) => [
+            'source' => $reference->source->value,
+            'status_code' => $reference->status_code->value,
+            'recorded_by' => UserResource::updater($reference->recorder),
+            'recorded_at' => $reference->recorded_at?->toIso8601String(),
+            'replaced_at' => $reference->replaced_at->toIso8601String(),
+        ])->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function overtimeDetail(OvertimeEntry $entry): array
+    {
+        return [
+            'id' => $entry->id,
+            'date' => $entry->date->toDateString(),
+            'start_time' => substr($entry->start_time, 0, 5),
+            'end_time' => substr($entry->end_time, 0, 5),
+            'duration_minutes' => $entry->duration_minutes,
+            'overtime_type' => $entry->overtime_type->value,
+            'description' => $entry->description,
+            'source' => $entry->source->value,
+            'updated_by' => UserResource::updater($entry->updater),
+            'updated_at' => $entry->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Referensi hari absensi periode itu (semua karyawan, atau satu karyawan).
+     *
+     * @return EloquentCollection<int, AttendanceDayReference>
+     */
+    private function referencesOf(AttendancePeriod $period, ?string $employeeId = null): EloquentCollection
+    {
+        return AttendanceDayReference::query()
+            ->when($employeeId !== null, fn ($query) => $query->where('employee_id', $employeeId))
+            ->where('date', '>=', $period->start()->toDateString())
+            ->where('date', '<', $period->end()->addDay()->toDateString())
+            ->get();
     }
 
     /**

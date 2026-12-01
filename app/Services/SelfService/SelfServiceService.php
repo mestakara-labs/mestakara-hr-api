@@ -302,8 +302,7 @@ class SelfServiceService
                 'start_time' => $start,
                 'end_time' => $end,
                 'description' => (string) ($approval['approved_description'] ?? $request->reason),
-            ]);
-            $entry->update(['source' => OvertimeSource::Mobile]);
+            ], OvertimeSource::Mobile);
 
             $request->update([
                 ...$approval,
@@ -510,8 +509,7 @@ class SelfServiceService
             'start_time' => substr((string) $request->start_time, 0, 5),
             'end_time' => substr((string) $request->end_time, 0, 5),
             'description' => (string) $request->reason,
-        ]);
-        $entry->update(['source' => OvertimeSource::Mobile]);
+        ], OvertimeSource::Mobile);
         $request->overtime_entry_id = $entry->id;
     }
 

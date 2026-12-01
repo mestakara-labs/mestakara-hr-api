@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 #[Fillable([
     'period', 'import_type', 'employee_category', 'sub_unit_id', 'file_name', 'uploaded_by',
-    'total_rows', 'created_count', 'updated_count', 'deleted_count', 'skipped_count', 'conflict_count', 'status',
+    'total_rows', 'created_count', 'updated_count', 'deleted_count', 'skipped_count', 'replaced_count', 'status',
 ])]
 class AttendanceImportBatch extends Model
 {

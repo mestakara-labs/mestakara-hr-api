@@ -269,6 +269,29 @@ class MobileOvertimeTest extends TestCase
             ->map(fn (OvertimeEntry $entry) => substr($entry->start_time, 0, 5).' '.$entry->source->value)->all());
         $replaced = OvertimeEntry::onlyReplaced()->sole();
         $this->assertSame([SelfServiceRequest::findOrFail($first)->overtime_entry_id, 'mobile'], [$replaced->id, $replaced->replaced_by_source->value]);
+
+        // Approval Lembur web: pengajuan pertama tetap approved, ditandai diganti pengajuan kedua.
+        $secondNumber = SelfServiceRequest::findOrFail($second)->number;
+        $this->getJson("/api/v1/overtime-requests/{$first}")->assertOk()
+            ->assertJsonPath('data.status', 'approved')
+            ->assertJsonPath('data.replaced.by_source', 'mobile')
+            ->assertJsonPath('data.replaced.by_number', $secondNumber)
+            ->assertJsonPath('data.replaced.by.id', auth()->id());
+        $this->getJson("/api/v1/overtime-requests/{$second}")->assertOk()->assertJsonPath('data.replaced', null);
+        $rows = collect($this->getJson('/api/v1/overtime-requests?date_from=2026-11-01&date_to=2026-11-30')->assertOk()->json('data.items'))->keyBy('id');
+        $this->assertNotNull($rows[$first]['replaced']['replaced_at']);
+        $this->assertNull($rows[$second]['replaced']);
+        // Saringan status: approved = masih berlaku, replaced = sudah diganti, gabungan = semua yang disetujui.
+        $ids = fn (string $query) => collect($this->getJson("/api/v1/overtime-requests?date_from=2026-11-01&date_to=2026-11-30&{$query}")->assertOk()->json('data.items'))->pluck('id')->sort()->values()->all();
+        $this->assertSame([$second], $ids('status[]=approved'));
+        $this->assertSame([$first], $ids('status[]=replaced'));
+        $this->assertSame(collect([$first, $second])->sort()->values()->all(), $ids('status[]=approved&status[]=replaced'));
+
+        // Ringkasan: jumlah approved tetap 2, biaya disetujui hanya dari pengajuan kedua.
+        $summary = $this->getJson('/api/v1/overtime-requests/summary?date_from=2026-11-01&date_to=2026-11-30')->assertOk()->json('data');
+        $this->assertSame(2, $summary['by_status']['approved']['count']);
+        $this->assertSame(SelfServiceRequest::findOrFail($second)->approved_cost, $summary['by_status']['approved']['estimated_cost']);
+        $this->assertSame(1, collect($summary['approved_cost_by']['employment_status'])->sum('count'));
     }
 
     public function test_subordinate_proposals_show_batches_from_direct_subordinates(): void

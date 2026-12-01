@@ -48,9 +48,7 @@ class OvertimeEntryService
         $replaced = $this->validate($employee, $input, null, $source);
 
         return DB::transaction(function () use ($input, $source, $replaced) {
-            $replaced->each(fn (OvertimeEntry $old) => $old->markReplaced($source));
-
-            return OvertimeEntry::create([
+            $entry = OvertimeEntry::create([
                 'employee_id' => $input['employee_id'],
                 'date' => $input['date'],
                 'start_time' => $input['start_time'],
@@ -62,6 +60,9 @@ class OvertimeEntryService
                 'created_by' => auth()->id(),
                 'updated_by' => auth()->id(),
             ]);
+            $replaced->each(fn (OvertimeEntry $old) => $old->markReplaced($source, byEntry: $entry));
+
+            return $entry;
         });
     }
 
@@ -74,7 +75,7 @@ class OvertimeEntryService
         $replaced = $this->validate($entry->employee, [...$input, 'overtime_type' => $entry->overtime_type->value], $entry, OvertimeSource::Manual);
 
         DB::transaction(function () use ($entry, $input, $replaced) {
-            $replaced->each(fn (OvertimeEntry $old) => $old->markReplaced(OvertimeSource::Manual));
+            $replaced->each(fn (OvertimeEntry $old) => $old->markReplaced(OvertimeSource::Manual, byEntry: $entry));
             $entry->update([
                 'date' => $input['date'],
                 'start_time' => $input['start_time'],

@@ -15,7 +15,7 @@ use Illuminate\Validation\Rule;
  *   filter halaman  date_from, date_to (tanggal lembur), sub_unit_id
  *   query umum      search (nama / NIK / No. Registrasi / nomor), division_id, work_group_id, placement_object_id,
  *                   sort (employee|date|approved_cost|submitted_at, awalan - = turun; bawaan -submitted_at), page, per_page
- *   judul kolom     status[], employment_status[], position_title[], division_name[], sub_unit_ids[],
+ *   judul kolom     status[] (approved = disetujui yang masih berlaku; replaced = disetujui yang sudah diganti), employment_status[], position_title[], division_name[], sub_unit_ids[],
  *                   placement_object_name[], work_group_name[], supervisor_name[], supervisor_decision[]
  *                   (boleh satu nilai tanpa [], atau dipisah koma; salah satu cocok)
  *
@@ -56,7 +56,7 @@ class OvertimeRequestListRequest extends FormRequest
             'status' => $names,
             'status.*' => [Rule::in([
                 SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value,
-                SelfServiceStatus::Approved->value, SelfServiceStatus::Rejected->value,
+                SelfServiceStatus::Approved->value, SelfServiceStatus::Rejected->value, OvertimeApprovalService::STATUS_REPLACED,
             ])],
             'employment_status' => $names,
             'employment_status.*' => [Rule::in(EmploymentStatus::values())],

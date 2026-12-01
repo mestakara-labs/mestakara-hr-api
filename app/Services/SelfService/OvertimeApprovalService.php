@@ -37,7 +37,13 @@ class OvertimeApprovalService
 {
     public const REJECT_REASONS = ['not_needed', 'no_clock_out', 'too_late', 'other'];
 
-    public const RELATIONS = ['employee.wageSchemes', 'submitter.assignments.position', 'supervisorDecider.employee', 'hrDecider', 'adjuster.employee'];
+    /** Nilai saringan status[]: disetujui yang lemburnya sudah diganti data lebih baru. */
+    public const STATUS_REPLACED = 'replaced';
+
+    public const RELATIONS = [
+        'employee.wageSchemes', 'submitter.assignments.position', 'supervisorDecider.employee', 'hrDecider', 'adjuster.employee',
+        'overtimeEntry.replacer.employee', 'overtimeEntry.replacementEntry.selfServiceRequest',
+    ];
 
     public const SORTS = ['employee', 'date', 'approved_cost', 'submitted_at'];
 
@@ -72,7 +78,7 @@ class OvertimeApprovalService
             ->where('status', '!=', SelfServiceStatus::Cancelled->value)
             ->when($filters['date_from'] ?? null, fn (Builder $query, string $from) => $query->whereDate('start_date', '>=', $from))
             ->when($filters['date_to'] ?? null, fn (Builder $query, string $to) => $query->whereDate('start_date', '<=', $to))
-            ->when(($filters['status'] ?? []) !== [], fn (Builder $query) => $query->whereIn('status', (array) $filters['status']))
+            ->when(($filters['status'] ?? []) !== [], fn (Builder $query) => $this->whereStatus($query, (array) $filters['status']))
             ->when($filters['sub_unit_id'] ?? null, fn (Builder $query, string $id) => $assignment($query, fn (QueryBuilder $inner) => $inner->where('position_assignments.sub_unit_id', $id)))
             ->when($filters['division_id'] ?? null, fn (Builder $query, string $id) => $assignment($query, fn (QueryBuilder $inner) => $inner
                 ->whereIn('position_assignments.position_id', DB::table('positions')->select('id')->where('division_id', $id))))
@@ -93,6 +99,33 @@ class OvertimeApprovalService
                     ->orWhere('registration_number', 'like', "%{$search}%"))));
 
         return $this->columns->applyColumnFilters($query, $filters);
+    }
+
+    /**
+     * Saringan status. "approved" = disetujui yang MASIH BERLAKU; "replaced" = disetujui yang lemburnya sudah diganti
+     * data lebih baru. Keduanya boleh digabung (= semua yang disetujui).
+     *
+     * @param  Builder<SelfServiceRequest>  $query
+     * @param  list<string>  $statuses
+     */
+    private function whereStatus(Builder $query, array $statuses): void
+    {
+        $replacedEntries = OvertimeEntry::onlyReplaced()->select('id');
+        $others = array_values(array_diff($statuses, [SelfServiceStatus::Approved->value, self::STATUS_REPLACED]));
+
+        $query->where(function (Builder $status) use ($statuses, $others, $replacedEntries) {
+            if ($others !== []) {
+                $status->orWhereIn('status', $others);
+            }
+            if (in_array(SelfServiceStatus::Approved->value, $statuses, true)) {
+                $status->orWhere(fn (Builder $approved) => $approved->where('status', SelfServiceStatus::Approved->value)
+                    ->where(fn (Builder $active) => $active->whereNull('overtime_entry_id')->orWhereNotIn('overtime_entry_id', $replacedEntries)));
+            }
+            if (in_array(self::STATUS_REPLACED, $statuses, true)) {
+                $status->orWhere(fn (Builder $replaced) => $replaced->where('status', SelfServiceStatus::Approved->value)
+                    ->whereIn('overtime_entry_id', $replacedEntries));
+            }
+        });
     }
 
     /**
@@ -163,6 +196,28 @@ class OvertimeApprovalService
             'supervisor' => $this->presenter->supervisorOf($request),
             'status' => $request->status->value,
             'is_adjusted' => $request->adjusted_at !== null,
+            'replaced' => $this->replaced($request),
+        ];
+    }
+
+    /**
+     * Lembur disetujui yang sudah DIGANTI data lebih baru (unggah, tambah / ubah manual, pengajuan lain, rekomendasi):
+     * status tetap approved, tetapi tidak lagi dihitung di rekap, upah, maupun biaya disetujui. null = masih berlaku.
+     *
+     * @return array{replaced_at: string, by_source: string, by: array{id: string, name: string}|null, by_number: string|null}|null
+     */
+    private function replaced(SelfServiceRequest $request): ?array
+    {
+        $entry = $request->status === SelfServiceStatus::Approved ? $request->overtimeEntry : null;
+        if ($entry === null || ! $entry->isReplaced()) {
+            return null;
+        }
+
+        return [
+            'replaced_at' => $entry->replaced_at->toIso8601String(),
+            'by_source' => $entry->replaced_by_source->value,
+            'by' => $entry->replacer === null ? null : ['id' => $entry->replacer->id, 'name' => $entry->replacer->employee?->name ?? $entry->replacer->name],
+            'by_number' => $entry->replacementEntry?->selfServiceRequest?->number,
         ];
     }
 
@@ -293,6 +348,11 @@ class OvertimeApprovalService
         }
         $approvedRows = [];
         $adjusted = ['count' => 0, 'minutes_diff' => 0, 'cost_diff' => $withPay ? 0 : null];
+        // Lembur disetujui yang sudah diganti data lebih baru: tetap dihitung jumlahnya, tetapi tidak di biaya disetujui.
+        $replacedEntryIds = OvertimeEntry::onlyReplaced()
+            ->whereIn('id', collect($requests)->pluck('overtime_entry_id')->filter()->values()->all())
+            ->pluck('id')
+            ->flip();
 
         foreach ($requests as $request) {
             $status = $request->status->value;
@@ -307,9 +367,10 @@ class OvertimeApprovalService
                 $isApproved && $request->approved_cost !== null => $request->approved_cost,
                 default => $cost->cost($cost->baseSalary($request->employee, $date), $minutes, EmployeeCategory::of($request->employee)) ?? 0,
             };
+            $isReplaced = $isApproved && $request->overtime_entry_id !== null && $replacedEntryIds->has($request->overtime_entry_id);
             $byStatus[$status]['count']++;
             $byStatus[$status]['minutes'] += $minutes;
-            if ($withPay) {
+            if ($withPay && ! $isReplaced) {
                 $byStatus[$status]['estimated_cost'] += $amount;
             }
             if ($isApproved && $request->adjusted_at !== null) {
@@ -321,7 +382,7 @@ class OvertimeApprovalService
                     $adjusted['cost_diff'] += $amount - $requestedCost;
                 }
             }
-            if ($isApproved) {
+            if ($isApproved && ! $isReplaced) {
                 $approvedRows[] = ['identity' => EmployeeIdentity::of($request->employee, $date), 'minutes' => $minutes, 'cost' => $amount];
             }
         }

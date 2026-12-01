@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Satu baris LEMBUR (tabel overtime_entries): satu karyawan, satu tanggal, satu rentang jam.
@@ -19,7 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'employee_id', 'date', 'start_time', 'end_time', 'duration_minutes', 'overtime_type', 'description',
     'source', 'import_batch_id', 'created_by', 'updated_by',
-    'replaced_at', 'replaced_by_source', 'replaced_by_import_batch_id', 'replaced_by',
+    'replaced_at', 'replaced_by_source', 'replaced_by_import_batch_id', 'replaced_by_entry_id', 'replaced_by',
 ])]
 class OvertimeEntry extends Model
 {
@@ -77,14 +78,16 @@ class OvertimeEntry extends Model
 
     /**
      * Tandai diganti lembur dari sumber lain (tidak dihapus). Periode dikunci -> 409 (hook saving).
+     * $batch = unggahan pengganti; $byEntry = lembur pengganti (tambah / ubah manual, persetujuan mobile).
      * Lembur hasil pengajuan mobile: karyawan diberi tahu "Disesuaikan oleh admin".
      */
-    public function markReplaced(OvertimeSource $by, ?AttendanceImportBatch $batch = null): void
+    public function markReplaced(OvertimeSource $by, ?AttendanceImportBatch $batch = null, ?OvertimeEntry $byEntry = null): void
     {
         $this->forceFill([
             'replaced_at' => now(),
             'replaced_by_source' => $by,
             'replaced_by_import_batch_id' => $batch?->id,
+            'replaced_by_entry_id' => $byEntry?->id,
             'replaced_by' => auth()->id(),
         ])->save();
 
@@ -108,6 +111,24 @@ class OvertimeEntry extends Model
     public function importBatch(): BelongsTo
     {
         return $this->belongsTo(AttendanceImportBatch::class, 'import_batch_id');
+    }
+
+    /** Akun yang mengganti lembur ini (lihat markReplaced). */
+    public function replacer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'replaced_by');
+    }
+
+    /** Lembur pengganti (tambah / ubah manual, persetujuan mobile); null untuk penggantian oleh unggahan. */
+    public function replacementEntry(): BelongsTo
+    {
+        return $this->belongsTo(OvertimeEntry::class, 'replaced_by_entry_id')->withoutGlobalScope(self::ACTIVE_SCOPE);
+    }
+
+    /** Pengajuan lembur mobile yang menghasilkan baris ini (null = bukan hasil persetujuan). */
+    public function selfServiceRequest(): HasOne
+    {
+        return $this->hasOne(SelfServiceRequest::class, 'overtime_entry_id');
     }
 
     /** Akun yang terakhir menyimpan baris ini (tanpa riwayat perubahan; penyimpan terakhir yang berlaku). */

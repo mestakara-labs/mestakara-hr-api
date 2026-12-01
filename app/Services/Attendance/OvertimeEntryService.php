@@ -133,7 +133,8 @@ class OvertimeEntryService
             if (! OvertimeRules::overlaps($input, $otherArray)) {
                 continue;
             }
-            if ($other->overtime_type->value === $input['overtime_type'] && $other->source !== $source) {
+            // Persetujuan lembur mobile juga mengganti lembur mobile lama (pengajuan terakhir yang disetujui berlaku).
+            if ($other->overtime_type->value === $input['overtime_type'] && ($other->source !== $source || $source === OvertimeSource::Mobile)) {
                 $replaced->push($other);
 
                 continue;

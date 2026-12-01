@@ -6,6 +6,7 @@ use App\Enums\EmploymentStatus;
 use App\Models\Employee;
 use App\Models\EmployeeWageScheme;
 use App\Models\MobileNotification;
+use App\Models\OvertimeEntry;
 use App\Models\Position;
 use App\Models\SelfServiceRequest;
 use App\Models\SubUnit;
@@ -233,6 +234,41 @@ class MobileOvertimeTest extends TestCase
         $this->assertSame(['approved', true, 'Disesuaikan oleh admin', true],
             [$request['status'], $request['is_adjusted'], $request['adjustment_reason'], $request['replaced_by_admin']]);
         $this->assertSame('admin', $items->firstWhere('batch_id', null)['source']);
+    }
+
+    public function test_proposal_overlapping_approved_or_recorded_regular_overtime_replaces_it_once_approved(): void
+    {
+        $approve = function (string $id): void {
+            $this->as($this->budi)->postJson("/api/v1/mobile/approvals/{$id}/decision", ['decision' => 'approve'])->assertOk();
+            Auth::forgetGuards();
+            $this->flushHeaders();
+            Sanctum::actingAs(User::factory()->create());
+            $this->postJson("/api/v1/overtime-requests/{$id}/approve", [])->assertOk();
+        };
+        $first = $this->submit($this->dewi, [$this->siti])->json('data.employees.0.request_id');
+
+        // Masih menunggu: tumpang tindih tetap ditolak.
+        $this->submit($this->dewi, [$this->siti], ['start_time' => '18:00', 'end_time' => '20:00'])
+            ->assertStatus(422)->assertJsonPath('data.conflicts.0.reason', 'already_submitted');
+
+        $approve($first);
+        OvertimeEntry::query()->create([
+            'employee_id' => $this->siti->id, 'date' => '2026-11-04', 'start_time' => '20:00', 'end_time' => '21:00',
+            'duration_minutes' => 60, 'overtime_type' => 'dw', 'description' => 'Lembur DW', 'source' => 'manual',
+        ]);
+
+        // Sudah disetujui: boleh diajukan lagi; lembur DW yang tumpang tindih tetap menghalangi.
+        $this->submit($this->dewi, [$this->siti], ['start_time' => '18:00', 'end_time' => '21:00'])
+            ->assertStatus(422)->assertJsonPath('data.conflicts.0.reason', 'already_recorded');
+        $second = $this->submit($this->dewi, [$this->siti], ['start_time' => '18:00', 'end_time' => '20:00'])
+            ->assertCreated()->json('data.employees.0.request_id');
+
+        // Disetujui: lembur pengajuan pertama diganti (referensi), yang terakhir berlaku.
+        $approve($second);
+        $this->assertSame(['18:00 mobile'], OvertimeEntry::query()->where('overtime_type', 'reguler')->get()
+            ->map(fn (OvertimeEntry $entry) => substr($entry->start_time, 0, 5).' '.$entry->source->value)->all());
+        $replaced = OvertimeEntry::onlyReplaced()->sole();
+        $this->assertSame([SelfServiceRequest::findOrFail($first)->overtime_entry_id, 'mobile'], [$replaced->id, $replaced->replaced_by_source->value]);
     }
 
     public function test_subordinate_proposals_show_batches_from_direct_subordinates(): void

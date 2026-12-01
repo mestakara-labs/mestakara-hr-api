@@ -33,8 +33,10 @@ use Illuminate\Support\Str;
  *   - Satu dokumen = satu karyawan; dokumen yang dikirim bersamaan berbagi batch_id, jam & uraian sama.
  *   - Disetujui atasan LANGSUNG pengaju (lewat /mobile/approvals) → Superadmin (akhir, boleh menyesuaikan jam/uraian).
  *     Pengaju tanpa atasan langsung → langsung menunggu Superadmin.
- *   - Satu karyawan tidak bisa diajukan dua kali pada jam yang tumpang tindih (pengajuan menunggu/disetujui atau lembur
- *     yang sudah tercatat). Semua karyawan diperiksa dulu; bila ada yang bermasalah tidak ada yang dibuat (422
+ *   - Satu karyawan tidak bisa diajukan dua kali pada jam yang tumpang tindih dengan pengajuan yang MASIH MENUNGGU, atau
+ *     dengan Lembur DW yang tercatat. Tumpang tindih dengan lembur reguler yang sudah tercatat / sudah disetujui BOLEH
+ *     (data terakhir berlaku, 1 Des 2026): saat pengajuan baru disetujui, lembur lama diganti (referensi, lihat
+ *     OvertimeEntryService). Semua karyawan diperiksa dulu; bila ada yang bermasalah tidak ada yang dibuat (422
  *     overtime_conflict, data.conflicts per karyawan) supaya aplikasi bisa melanjutkan tanpa karyawan itu.
  */
 class OvertimeSubmission
@@ -163,8 +165,9 @@ class OvertimeSubmission
 
     /**
      * Masalah per karyawan untuk jam itu (kosong = semua bisa diajukan). reason:
-     *   already_submitted  pengajuan lain (menunggu / disetujui) tumpang tindih — beserta pengajunya
-     *   already_recorded   lembur yang sudah tercatat (mis. diinput admin) tumpang tindih
+     *   already_submitted  pengajuan lain yang MASIH MENUNGGU tumpang tindih — beserta pengajunya
+     *   already_recorded   Lembur DW yang sudah tercatat tumpang tindih (lembur reguler tercatat / pengajuan disetujui
+     *                      tidak menghalangi: diganti saat pengajuan baru disetujui)
      *   overlap_shift      tumpang tindih dengan shift terjadwal karyawan itu
      *   too_early          sebelum batas mulai lembur setelah shift (Aturan Pengajuan)
      *
@@ -181,12 +184,14 @@ class OvertimeSubmission
             ->with(['submitter.assignments.position', 'employee'])
             ->whereIn('employee_id', $ids)
             ->where('type', SelfServiceType::Overtime)
-            ->whereIn('status', [SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value, SelfServiceStatus::Approved->value])
+            ->whereIn('status', [SelfServiceStatus::PendingSupervisor->value, SelfServiceStatus::PendingHr->value])
             ->whereDate('start_date', $day)
             ->get()
             ->groupBy('employee_id');
         $linkedEntries = SelfServiceRequest::query()->whereNotNull('overtime_entry_id')->whereIn('employee_id', $ids)->pluck('overtime_entry_id')->all();
-        $entries = OvertimeEntry::query()->whereIn('employee_id', $ids)->whereDate('date', $day)->whereNotIn('id', $linkedEntries)->get()->groupBy('employee_id');
+        // Pengajuan selalu Lembur Reguler: hanya lembur jenis lain (DW) yang menghalangi; reguler akan diganti saat disetujui.
+        $entries = OvertimeEntry::query()->whereIn('employee_id', $ids)->whereDate('date', $day)->whereNotIn('id', $linkedEntries)
+            ->where('overtime_type', '!=', OvertimeType::Regular)->get()->groupBy('employee_id');
         $schedules = Schedule::query()->whereIn('employee_id', $ids)->whereDate('work_date', $day)->whereNotNull('planned_start')->get()->keyBy('employee_id');
 
         $result = [];

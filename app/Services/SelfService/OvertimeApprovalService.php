@@ -5,6 +5,7 @@ namespace App\Services\SelfService;
 use App\Enums\AuditAction;
 use App\Enums\AuditEntity;
 use App\Enums\EmployeeCategory;
+use App\Enums\OvertimeType;
 use App\Enums\SelfServiceStatus;
 use App\Enums\SelfServiceType;
 use App\Models\AttendanceDay;
@@ -233,7 +234,7 @@ class OvertimeApprovalService
         }
 
         $minutes = $adjusted ? $this->checkedMinutes($request, $start, $end, $cost) : $this->checkedMinutes($request, $start, $end, $cost, roundDown: false);
-        $this->ensureWithinLimits($request, $minutes, $cost);
+        $this->ensureWithinLimits($request, $start, $end, $minutes, $cost);
         $baseSalary = $cost->baseSalary($request->employee, $request->start_date);
         $requestedMinutes = OvertimeRules::minutes($requestedStart, $requestedEnd);
         // Jam disimpan sesuai durasi yang dibulatkan (mulai tetap, selesai = mulai + durasi).
@@ -394,15 +395,23 @@ class OvertimeApprovalService
         return $minutes;
     }
 
-    /** 422 bila total lembur hari itu / minggu itu (termasuk yang ini) melewati batas Pengaturan Lembur. */
-    private function ensureWithinLimits(SelfServiceRequest $request, int $minutes, OvertimeCost $cost): void
+    /**
+     * 422 bila total lembur hari itu / minggu itu (termasuk yang ini) melewati batas Pengaturan Lembur. Lembur jenis sama
+     * yang tumpang tindih tidak dihitung: lembur itu diganti saat pengajuan ini disetujui (data terakhir berlaku).
+     */
+    private function ensureWithinLimits(SelfServiceRequest $request, string $start, string $end, int $minutes, OvertimeCost $cost): void
     {
         $settings = $cost->settings();
         $date = Carbon::parse($request->start_date->toDateString());
+        $type = $request->details['overtime_type'] ?? OvertimeType::Regular->value;
+        $range = ['date' => $date->toDateString(), 'start_time' => $start, 'end_time' => $end];
         $entries = OvertimeEntry::query()
             ->where('employee_id', $request->employee_id)
             ->whereDateBetween('date', $date->copy()->startOfWeek(Carbon::MONDAY)->toDateString(), $date->copy()->endOfWeek(Carbon::SUNDAY)->toDateString())
-            ->get(['date', 'duration_minutes']);
+            ->get(['date', 'start_time', 'end_time', 'overtime_type', 'duration_minutes'])
+            ->reject(fn (OvertimeEntry $entry) => $entry->overtime_type->value === $type
+                && $entry->date->toDateString() === $range['date']
+                && OvertimeRules::overlaps($range, ['date' => $range['date'], 'start_time' => self::time($entry->start_time), 'end_time' => self::time($entry->end_time)]));
         $day = $entries->filter(fn (OvertimeEntry $entry) => $entry->date->toDateString() === $date->toDateString())->sum('duration_minutes') + $minutes;
         $week = $entries->sum('duration_minutes') + $minutes;
 
